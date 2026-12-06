@@ -1,0 +1,11 @@
+import { build } from 'esbuild';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const admin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const output = path.resolve(admin, '../local/admin-access-fixture');
+await mkdir(output, { recursive: true });
+await build({ entryPoints: [path.join(admin, 'tests/access-drafts.fixture.jsx')], outfile: path.join(output, 'fixture.js'), bundle: true, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+await writeFile(path.join(output, 'checks.js'), await readFile(path.join(admin, 'tests/access-drafts.page-checks.js')));
+await writeFile(path.join(output, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'none'"><title>Local administrator access and photo-draft checks</title><link rel="stylesheet" href="fixture.css"><style>#test-tools{position:relative;z-index:100;background:#f2f5ef;padding:20px;border-bottom:2px solid #c8dac2}#test-tools h1{font-size:24px}#test-tools li{font-size:12px;line-height:1.6}#check-summary{font-weight:600;margin:12px 0}#check-summary[data-result=pass]{color:#245b39}#check-summary[data-result=fail]{color:#943d27}#root .sidebar{position:absolute;top:auto;height:100%}#root{position:relative;min-height:100vh}</style></head><body><section id="test-tools"><h1>Administrator access and draft checks</h1><p>Actual application with an in-memory synthetic server. Network connections and real clipboard writes are blocked.</p><button class="primary" id="run-checks">Run local checks</button><div id="check-summary" role="status">Ready. No tests have run yet.</div><ol id="check-results"></ol></section><div id="root"></div><script src="fixture.js"></script><script src="checks.js"></script></body></html>`);
+console.log(`Built synthetic application fixture: ${output}`);
