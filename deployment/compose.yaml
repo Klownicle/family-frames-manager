@@ -1,0 +1,34 @@
+name: family-frames
+services:
+  controller:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    image: family-frames-controller:0.1.0
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    ports:
+      - "127.0.0.1:8095:8080"
+    env_file:
+      - .env
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Frame__DataDirectory: /data
+    volumes:
+      - frame-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  frame-data:

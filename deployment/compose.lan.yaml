@@ -1,0 +1,4 @@
+services:
+  controller:
+    ports:
+      - "${FRAME_LAN_IP:?Set FRAME_LAN_IP to the Ubuntu LAN address}:8095:8080"
