@@ -1,0 +1,745 @@
+"""Isolated controller authorization/persistence tests; no real Immich or frame access."""
+import argparse
+import concurrent.futures
+import hashlib
+import http.server
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+import threading
+import urllib.error
+import urllib.request
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+ALBUM1 = "00000000-0000-0000-0000-000000000101"
+ALBUM2 = "00000000-0000-0000-0000-000000000102"
+ALBUM3 = "00000000-0000-0000-0000-000000000103"
+PHOTO1 = "00000000-0000-0000-0000-000000000201"
+PHOTO2 = "00000000-0000-0000-0000-000000000202"
+VIDEO = "00000000-0000-0000-0000-000000000299"
+DEFAULT_SOURCE = "00000000-0000-0000-0000-000000000001"
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dotnet", required=True)
+    args = parser.parse_args()
+    dll = ROOT / "controller/bin/Debug/net10.0/FamilyFrames.dll"
+    assert dll.is_file(), "Build the controller first."
+    dll_sha256 = hashlib.sha256(dll.read_bytes()).hexdigest()
+    script_sha256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    parent = ROOT / "local/controller-tests"
+    parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="integration-", dir=parent))
+    token = secrets.token_hex(32)
+    edge = secrets.token_hex(32)
+    base = "http://127.0.0.1:" + str(free_port())
+    env = os.environ.copy()
+    env.update({"ASPNETCORE_URLS": base, "ASPNETCORE_ENVIRONMENT": "Development", "Frame__Mode": "Fixtures", "Frame__AdminToken": token, "Frame__DataDirectory": str(work / "data"), "Frame__DeviceProxyHeaderName": "x-frame-client", "Frame__DeviceProxyHeaderValue": edge, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_CLI_HOME": str(ROOT / "local/dotnet-home")})
+    env["Logging__LogLevel__FamilyFrames.FaceFocusService"] = "Debug"
+    process = None
+    logfile = (work / "server.log").open("ab")
+    checks = []
+    calls = []
+    audit = []
+    upstream = None
+    source_secrets = []
+
+    def request(method, path, data=None, bearer=None, edge_value=edge, expected=200, raw=False):
+        if path.startswith("/api/frame/photos/") and "?" not in path:
+            manifest = request("GET", "/api/frame/manifest", bearer=bearer, edge_value=edge_value)
+            # Use the URL issued by the manifest for assigned photos. For access-denial
+            # cases, carry the current collection while deliberately requesting another ID.
+            path = next((p["imageUrl"] for p in manifest["photos"] if p["id"] == path.rsplit("/", 1)[1]), path + "?collectionId=" + manifest["collectionId"])
+        headers = {}
+        if bearer is not None:
+            headers["Authorization"] = "Bearer " + bearer
+        if edge_value is not None:
+            headers["x-frame-client"] = edge_value
+        if data is not None and not isinstance(data, bytes):
+            data = json.dumps(data).encode()
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                status, body, response_headers = response.status, response.read(), response.headers
+        except urllib.error.HTTPError as error:
+            status, body, response_headers = error.code, error.read(), error.headers
+        if status not in (expected if isinstance(expected, tuple) else (expected,)):
+            try:
+                reason = json.loads(body).get("error", "No controller error category")
+            except (ValueError, AttributeError):
+                reason = "Non-JSON controller error"
+            assert token not in str(reason) and not any(secret in str(reason) for secret in source_secrets)
+            raise AssertionError(f"Unexpected HTTP status for {method} {path.split('?')[0]}: {status} (expected {expected}); controller: {str(reason)[:300]}")
+        assert token.encode() not in body or path == "/api/admin/frames", "Admin credential leaked"
+        assert not any(secret.encode() in body for secret in source_secrets), "Source credential leaked"
+        if raw:
+            return body, response_headers
+        return json.loads(body) if body else None
+
+    def wait_focus(bearer, left):
+        # Optional enrichment has a 15-second upstream deadline per queued item.
+        # Allow bounded warm-up; never equate the first manifest with a warm cache.
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            manifest = request("GET", "/api/frame/manifest", bearer=bearer)
+            photo = next(p for p in manifest["photos"] if p["id"] == PHOTO1)
+            if photo.get("focusRegion") is not None:
+                assert photo["focusRegion"]["left"] == left
+                assert set(photo["focusRegion"]) == {"left", "top", "right", "bottom", "imageAspectRatio"}
+                return manifest, photo
+            time.sleep(0.05)
+        raise AssertionError("Anonymous focus did not become available; revision present=" + str(bool(photo.get("mediaRevision"))) + "; synthetic face calls=" + str(sum("/api/faces?" in path for _, path in calls)))
+
+    def start():
+        nonlocal process
+        process = subprocess.Popen([args.dotnet, str(dll)], cwd=ROOT / "controller", env=env, stdout=logfile, stderr=logfile, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise AssertionError("Controller exited during startup; see private server.log.")
+            try:
+                request("GET", "/healthz")
+                return
+            except urllib.error.URLError as error:
+                if isinstance(error.reason, PermissionError):
+                    raise AssertionError("Local socket access is denied by the execution environment; run this test with network permission.") from None
+                last_error = str(error.reason)
+                time.sleep(0.1)
+        raise AssertionError("Controller startup timed out: " + last_error)
+
+    def stop():
+        nonlocal process
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        process = None
+
+    try:
+        start()
+        request("GET", "/api/admin/frames", expected=401)
+        request("GET", "/api/frame/manifest", expected=401)
+        request("GET", "/api/frame/manifest", bearer=token, edge_value=None, expected=403)
+        request("GET", "/api/frame/manifest", bearer=token, edge_value="wrong", expected=403)
+        request("GET", "/api/frame/manifest", bearer=token, expected=401)
+        assert request("GET", "/api/admin/health", bearer=token)["mode"] == "fixtures"
+        mom = request("POST", "/api/admin/frames", {"name": "Mom"}, token, expected=201)
+        dad = request("POST", "/api/admin/frames", {"name": "Dad"}, token, expected=201)
+        mid, did = mom["frame"]["id"], dad["frame"]["id"]
+        mt, dt = mom["token"], dad["token"]
+        assert mom["frame"]["settings"]["fit"] == "cover"
+        assert dad["frame"]["settings"]["fit"] == "cover"
+        assert mom["frame"]["settings"]["cacheBudgetBytes"] == 512 * 1024**2
+        for value in [64 * 1024**2 - 1, 16 * 1024**3 + 1, -1, 1.5, None]:
+            request("PATCH", "/api/admin/frames/" + mid, {"settings": {"cacheBudgetBytes": value}}, token, expected=400)
+        for value in [64 * 1024**2, 16 * 1024**3]:
+            assert request("PATCH", "/api/admin/frames/" + mid, {"settings": {"cacheBudgetBytes": value}}, token)["settings"]["cacheBudgetBytes"] == value
+        request("PATCH", "/api/admin/frames/" + mid, {"settings": {"fit": "contain"}}, token)
+        preserved_fit = request("PATCH", "/api/admin/frames/" + mid, {"settings": {"brightness": 70}}, token)
+        assert preserved_fit["settings"]["fit"] == "contain"
+        assert "tokenHash" not in json.dumps(mom)
+        request("GET", "/api/admin/frames", bearer=mt, expected=401)
+        request("GET", "/api/frame/manifest?token=" + mt, expected=401)
+        checks.append("admin/device separation; no query-token authentication; missing/wrong proxy header denied")
+
+        request("PATCH", "/api/admin/frames/" + mid, {"albumIds": [ALBUM1]}, token)
+        request("PATCH", "/api/admin/frames/" + did, {"photoIds": [PHOTO2]}, token)
+        for property, value, message in [
+            ("albumIds", [ALBUM1] * 201, "Select at most 200 whole albums per frame; this request contains 201."),
+            ("photoIds", [PHOTO1] * 1001, "Select at most 1000 direct photo choices per frame; this request contains 1001."),
+            ("albumIds", None, "albumIds must be an array of identifiers."),
+            ("photoIds", {}, "photoIds must be an array of identifiers."),
+        ]:
+            failure = request("PATCH", "/api/admin/frames/" + mid, {property: value}, token, expected=400)
+            assert failure["error"] == message
+            unchanged = request("GET", "/api/admin/frames/" + mid, bearer=token)
+            assert unchanged["albumIds"] == [ALBUM1] and unchanged["photoIds"] == []
+        assert [p["id"] for p in request("GET", "/api/frame/manifest", bearer=mt)["photos"]] == [PHOTO1]
+        assert [p["id"] for p in request("GET", "/api/frame/manifest", bearer=dt)["photos"]] == [PHOTO2]
+        data, headers = request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, raw=True)
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and headers["Content-Type"] == "image/png"
+        assert headers["Cache-Control"] == "no-store"
+        request("GET", "/api/frame/photos/" + PHOTO2, bearer=mt, expected=404)
+        request("GET", "/api/frame/photos/" + PHOTO1, bearer=dt, expected=404)
+        request("GET", "/api/admin/library/photos/" + VIDEO + "/thumbnail", bearer=token, expected=404)
+        request("PATCH", "/api/admin/frames/" + mid, {"photoIds": [VIDEO]}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + mid, {"photoIds": [1]}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + mid, {"settings": {"brightness": 101}}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + mid, {"settings": {"timezone": "not/a/zone"}}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + mid, {"settings": {"intervalSeconds": 5, "sleepStart": "00:00", "sleepEnd": "00:00"}}, token)
+        checks.append("independent album/photo assignments; cross-frame media denied; raster PNG; video and invalid settings rejected")
+        fixture_manifest, fixture_photo = wait_focus(mt, 0.25)
+        assert len(fixture_photo["mediaRevision"]) == 64 and "&mediaRevision=" in fixture_photo["imageUrl"]
+        request("GET", fixture_photo["imageUrl"].replace(fixture_photo["mediaRevision"], "a" * 64), bearer=mt, expected=409)
+        request("GET", "/api/frame/photos/" + PHOTO1 + "?collectionId=" + fixture_manifest["collectionId"], bearer=mt, raw=True)
+        checks.append("anonymous optional focus enriches asynchronously; revision-bound media rejects stale versions while legacy clients retain photo access")
+
+        hidden_frame = request("POST", "/api/admin/frames", {"name": "Hidden-photo fixture"}, token, expected=201)
+        hid, ht = hidden_frame["frame"]["id"], hidden_frame["token"]
+        request("PATCH", "/api/admin/frames/" + hid, {"photoIds": [PHOTO1, PHOTO2], "settings": {"maxCachePhotos": 1}}, token)
+        hm = request("GET", "/api/frame/manifest", bearer=ht)
+        hc, first_photo = hm["collectionId"], hm["photos"][0]
+        first_id = first_photo["id"]
+        second_id = PHOTO2 if first_id == PHOTO1 else PHOTO1
+        assert hm["hiddenState"] == {"version": 0, "entries": []}
+        request("POST", "/api/frame/hidden", {"collectionId": hc, "photoId": first_id}, ht, expected=400)
+        request("POST", "/api/frame/hidden", {"collectionId": hc, "photoId": VIDEO, "hidden": True}, ht, expected=404)
+        request("POST", "/api/frame/hidden", {"collectionId": DEFAULT_SOURCE, "photoId": first_id, "hidden": True}, ht, expected=409)
+        desired_hide = {"collectionId": hc, "photoId": first_id, "hidden": True}
+        ack = request("POST", "/api/frame/hidden", desired_hide, ht)
+        assert ack == {"collectionId": hc, "hiddenVersion": 1, "photoId": first_id, "hidden": True}
+        assert request("POST", "/api/frame/hidden", desired_hide, ht) == ack
+        hm = request("GET", "/api/frame/manifest", bearer=ht)
+        assert [p["id"] for p in hm["photos"]] == [second_id], "Hidden photos must not consume the candidate cap"
+        assert hm["hiddenState"] == {"version": 1, "entries": [{"id": first_id, "available": True}]}
+        request("GET", first_photo["imageUrl"], bearer=ht, expected=404)
+        request("GET", "/api/frame/photos/" + first_id, bearer=dt if first_id == PHOTO2 else mt, raw=True)
+        page = request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=ht)
+        item = page["items"][0]
+        assert page["total"] == 1 and item["available"] and item["id"] == first_id
+        assert request("GET", item["previewUrl"], bearer=ht, raw=True)[0][:8] == b"\x89PNG\r\n\x1a\n"
+        request("GET", item["previewUrl"], bearer=dt if first_id == PHOTO2 else mt, expected=404)
+        request("GET", item["previewUrl"].replace(item["mediaRevision"], "a" * 64), bearer=ht, expected=409)
+        request("GET", item["previewUrl"].replace(hc, DEFAULT_SOURCE), bearer=ht, expected=409)
+        request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=token, expected=401)
+        request("GET", "/api/frame/hidden?collectionId=" + hc + "&limit=13", bearer=ht, expected=400)
+        request("GET", "/api/frame/hidden?collectionId=" + hc + "&offset=-1", bearer=ht, expected=400)
+        second_hide = {"collectionId": hc, "photoId": second_id, "hidden": True}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            acknowledgements = list(pool.map(lambda _: request("POST", "/api/frame/hidden", second_hide, ht), range(2)))
+        assert all(a["hiddenVersion"] == 2 for a in acknowledgements), "Concurrent identical desired states must change version once"
+        ordered = request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=ht)
+        assert [item["id"] for item in ordered["items"]] == [second_id, first_id]
+        page = request("GET", "/api/frame/hidden?collectionId=" + hc + "&offset=1&limit=1", bearer=ht)
+        assert page["items"][0]["id"] == first_id
+        stop(); start()
+        assert request("GET", "/api/frame/manifest", bearer=ht)["hiddenState"]["version"] == 2
+        request("PATCH", "/api/admin/frames/" + hid, {"photoIds": [first_id]}, token)
+        unavailable = request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=ht)
+        assert unavailable["hiddenVersion"] == 2 and unavailable["items"][0] == {"id": second_id, "available": False}
+        request("GET", ordered["items"][0]["previewUrl"], bearer=ht, expected=404)
+        assert request("POST", "/api/frame/hidden", second_hide, ht)["hiddenVersion"] == 2, "Existing hide retry may ack after unassignment"
+        request("POST", "/api/frame/hidden", {**second_hide, "hidden": False}, ht)
+        request("POST", "/api/frame/hidden", second_hide, ht, expected=404)
+        unhide = request("POST", "/api/frame/hidden", {**desired_hide, "hidden": False}, ht)
+        assert unhide["hiddenVersion"] == 4 and request("POST", "/api/frame/hidden", {**desired_hide, "hidden": False}, ht) == unhide
+        assert request("GET", "/api/frame/manifest", bearer=ht)["photos"][0]["id"] == first_id
+        unchanged_assignments = request("GET", "/api/admin/frames/" + hid, bearer=token)
+        assert unchanged_assignments["photoIds"] == [first_id] and not any(k.startswith("hidden") for k in unchanged_assignments)
+        request("POST", "/api/frame/hidden", desired_hide, ht)
+        next_token = request("POST", "/api/admin/frames/" + hid + "/rotate-token", bearer=token)["token"]
+        request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=ht, expected=401)
+        assert request("GET", "/api/frame/hidden?collectionId=" + hc, bearer=next_token)["total"] == 1, "Token rotation preserves preference but revokes old credential"
+        request("DELETE", "/api/admin/frames/" + hid, bearer=token, expected=204)
+        checks.append("per-frame hidden preferences filter before candidate cap; idempotent/concurrent desired states persist, gallery pagination and outside-cap previews stay authorized, unavailable metadata is redacted, unhide works after revocation, other frames/assignments remain unchanged")
+
+        request("POST", "/api/frame/heartbeat", {"uptimeSeconds": 120, "appVersion": "test", "versionCode": 1, "cachedPhotos": 1, "freeBytes": 5000000, "isSleeping": False}, mt, expected=204)
+        assert request("GET", "/api/admin/frames/" + mid, bearer=token)["online"] is True
+        assert request("GET", "/api/admin/frames/" + did, bearer=token)["online"] is False
+        assert request("GET", "/api/admin/frames/" + mid, bearer=token)["heartbeat"]["storageTotalBytes"] is None
+        storage = {"storageTotalBytes": 10 * 1024**3, "storageAvailableBytes": 2 * 1024**3, "photoBytes": 512 * 1024**2, "photoStagingBytes": 3 * 1024**2, "cacheBudgetBytes": 1024**3, "cacheState": "budget-limited"}
+        request("POST", "/api/frame/heartbeat", storage, mt, expected=204)
+        recorded = request("GET", "/api/admin/frames/" + mid, bearer=token)["heartbeat"]
+        assert all(recorded[key] == value for key, value in storage.items())
+        for invalid in [{"photoBytes": -1}, {"cacheState": "unexpected"}, {"storageAvailableBytes": 20 * 1024**3}, {"photoStagingBytes": 8 * 1024**3}]:
+            request("POST", "/api/frame/heartbeat", {**storage, **invalid}, mt, expected=400)
+        assert request("GET", "/api/admin/frames/" + mid, bearer=token)["heartbeat"]["cacheState"] == "budget-limited"
+        checks.append("per-frame byte budget defaults/range and optional coherent storage telemetry; older heartbeat stays compatible and invalid reports cannot replace last valid sample")
+        request("PATCH", "/api/admin/frames/" + mid, {"albumIds": []}, token)
+        request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, expected=404)
+        assert request("GET", "/api/frame/manifest", bearer=mt)["photos"] == []
+        request("PATCH", "/api/admin/frames/" + mid, {"photoIds": [PHOTO1]}, token)
+        rotated = request("POST", "/api/admin/frames/" + mid + "/rotate-token", bearer=token)["token"]
+        request("GET", "/api/frame/manifest", bearer=mt, expected=401)
+        mt = rotated
+        stop()
+        start()
+        assert request("GET", "/api/frame/manifest", bearer=mt)["photos"][0]["id"] == PHOTO1
+        assert request("GET", "/api/frame/manifest", bearer=mt)["settings"]["fit"] == "contain"
+        assert request("GET", "/api/frame/manifest", bearer=mt)["settings"]["cacheBudgetBytes"] == 16 * 1024**3
+        state = (work / "data/state.json").read_text()
+        assert all(secret not in state for secret in [token, edge, mt, dt])
+        checks.append("heartbeats isolated; assignment removal immediate; token rotation immediate; durable state stores hashes only")
+
+        code = request("POST", "/api/admin/frames/" + mid + "/enrollment", bearer=token)["code"]
+        request("POST", "/api/enroll", {"code": code}, edge_value=None, expected=403)
+        enrollment = request("POST", "/api/enroll", {"code": code})
+        assert enrollment["frameId"] == mid
+        request("POST", "/api/enroll", {"code": code}, expected=401)
+        request("GET", "/api/frame/manifest", bearer=mt, expected=401)
+        mt = enrollment["deviceToken"]
+        request("GET", "/api/frame/manifest", bearer=mt)
+        code = request("POST", "/api/admin/frames/" + did + "/enrollment", bearer=token)["code"]
+        # Concurrent consumption: exactly one may succeed.
+        def redeem():
+            try:
+                return request("POST", "/api/enroll", {"code": code})
+            except AssertionError as e:
+                assert ": 401 " in str(e), "Unexpected concurrent enrollment response"
+                return None
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: redeem(), range(2)))
+        successes = [r for r in results if r is not None]
+        assert len(successes) == 1
+        dt = successes[0]["deviceToken"]
+        checks.append("one-use enrollment rotates credentials atomically, including concurrent redemption")
+
+        request("POST", "/api/admin/releases?versionCode=2&versionName=test", b"not an apk", token, expected=400)
+        apk = io.BytesIO()
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"synthetic structure test only")
+            archive.writestr("classes.dex", b"synthetic structure test only")
+        release = request("POST", "/api/admin/releases?versionCode=2&versionName=test", apk.getvalue(), token, expected=201)
+        rid = release["id"]
+        assert release["sha256"] == hashlib.sha256(apk.getvalue()).hexdigest()
+        download = "/api/admin/releases/" + rid + "/download"
+        request("GET", download, expected=401)
+        request("GET", download, bearer=mt, expected=401)
+        request("GET", download + "?token=" + token, expected=401)
+        request("GET", "/api/admin/releases/not-a-guid/download", bearer=token, expected=400)
+        request("GET", "/api/admin/releases/00000000-0000-0000-0000-000000000000/download", bearer=token, expected=404)
+        downloaded, download_headers = request("GET", download, bearer=token, raw=True)
+        assert downloaded == apk.getvalue()
+        assert download_headers["Content-Type"] == "application/vnd.android.package-archive"
+        assert "attachment" in download_headers["Content-Disposition"] and "Family-Frame-build-2.apk" in download_headers["Content-Disposition"]
+        assert download_headers["Cache-Control"] == "no-store"
+        assert int(download_headers["Content-Length"]) == release["sizeBytes"]
+        assert hashlib.sha256(downloaded).hexdigest() == release["sha256"]
+        checks.append("administrator-only APK download preserves exact release bytes/hash/size, attachment filename and no-store; device/query credentials rejected")
+        request("PATCH", "/api/admin/frames/" + mid, {"releaseId": rid}, token)
+        assert request("GET", "/api/frame/manifest", bearer=mt)["update"]["id"] == rid
+        payload, _ = request("GET", "/api/frame/releases/" + rid + "/apk", bearer=mt, raw=True)
+        assert payload == apk.getvalue()
+        request("GET", "/api/frame/releases/" + rid + "/apk", bearer=dt, expected=404)
+        request("PATCH", "/api/admin/frames/" + mid, {"releaseId": None}, token)
+        request("GET", "/api/frame/releases/" + rid + "/apk", bearer=mt, expected=404)
+        checks.append("release archive guard, server SHA-256, per-device release authorization and unassignment")
+
+        # Rate limit after all successful enrollment checks.
+        limited = False
+        for _ in range(14):
+            try:
+                request("POST", "/api/enroll", {"code": "AAAAAAAAAAAA"}, expected=401)
+            except AssertionError as e:
+                assert ": 429 " in str(e)
+                limited = True
+                break
+        assert limited
+        request("DELETE", "/api/admin/frames/" + did, bearer=token, expected=204)
+        request("GET", "/api/frame/manifest", bearer=dt, expected=401)
+        checks.append("enrollment rate limiting and frame deletion revoke access")
+
+        # Simulate a real single-account v1 database, then verify automatic migration.
+        missing_fit = request("POST", "/api/admin/frames", {"name": "Legacy missing fit"}, token, expected=201)["frame"]["id"]
+        stop()
+        state_path = work / "data/state.json"
+        old_state = json.loads(state_path.read_text())
+        old_state["schemaVersion"] = 1
+        old_state.pop("sources")
+        for frame in old_state["frames"]:
+            frame.pop("sourceId")
+            if frame["id"] == missing_fit:
+                frame["settings"].pop("fit")
+                frame["settings"].pop("cacheBudgetBytes")
+                frame["albumAssignedAt"] = None
+                frame.pop("photoAssignedAt", None)
+        state_path.write_text(json.dumps(old_state))
+        start()
+        source_list = request("GET", "/api/admin/sources", bearer=token)
+        assert source_list == [{"id": DEFAULT_SOURCE, "name": "Your Immich library", "isDefault": True, "configured": True}]
+        assert request("GET", "/api/admin/frames/" + mid, bearer=token)["sourceId"] == DEFAULT_SOURCE
+        assert request("GET", "/api/admin/frames/" + mid, bearer=token)["settings"]["fit"] == "contain"
+        assert request("GET", "/api/admin/frames/" + missing_fit, bearer=token)["settings"]["fit"] == "cover"
+        assert request("GET", "/api/admin/frames/" + missing_fit, bearer=token)["settings"]["cacheBudgetBytes"] == 512 * 1024**2
+        request("DELETE", "/api/admin/frames/" + missing_fit, bearer=token, expected=204)
+        checks.append("new frames and legacy missing fit default to Fill; explicit Fit survives unrelated patches, restart and migration")
+        first_collection = request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
+        assert json.loads(state_path.read_text())["schemaVersion"] == 2
+        if os.name != "nt":
+            assert state_path.stat().st_mode & 0o777 == 0o600
+        stop()
+        start()
+        assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"] == first_collection
+        request("DELETE", "/api/admin/sources/" + DEFAULT_SOURCE, bearer=token, expected=409)
+        request("PATCH", "/api/admin/sources/" + DEFAULT_SOURCE, {"apiKey": "fixture-key-change-test"}, token, expected=400)
+        checks.append("v1 state migrates to default source/schema2 without losing assignments; collection ID stable across restart; default source protected")
+
+        # Real adapter exercised against an isolated mock of current Immich v3.3 APIs.
+        stop()
+        api_key, source_header = secrets.token_hex(32), secrets.token_hex(32)
+        other_key, rotated_key, invalid_key = secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32)
+        source_secrets.extend([api_key, other_key, rotated_key, invalid_key, source_header])
+        accounts = {api_key: "default", other_key: "other", rotated_key: "rotated"}
+        many_albums = ["00000000-0000-0000-0000-" + str(1000 + i).zfill(12) for i in range(201)]
+        calls = []
+        behavior = {"redirect": False, "missing": False, "invalidPage": False}
+        preview_entered, preview_release = threading.Event(), threading.Event()
+        hidden = "00000000-0000-0000-0000-000000000203"
+        trashed = "00000000-0000-0000-0000-000000000204"
+        explicit_old, new_scan, recent_capture, scan_tie, legacy_date = [
+            "00000000-0000-0000-0000-000000000" + str(i) for i in range(301, 306)]
+        dated_assets = {
+            explicit_old: {"fileCreatedAt": "1950-01-01T12:00:00Z", "createdAt": "2020-01-01T12:00:00Z"},
+            new_scan: {"fileCreatedAt": "1940-01-01T12:00:00Z", "createdAt": "2026-12-05T12:00:00Z"},
+            recent_capture: {"fileCreatedAt": "2026-11-01T12:00:00Z", "createdAt": "2026-11-01T12:00:00Z"},
+            scan_tie: {"fileCreatedAt": "1990-01-01T12:00:00Z", "createdAt": "2026-12-05T12:00:00Z"},
+            legacy_date: {"fileCreatedAt": "2026-09-01T12:00:00Z"},
+        }
+        def asset(asset_id, **extra):
+            return {"id": asset_id, "type": "IMAGE", "fileCreatedAt": "2026-01-01T12:00:00Z", "fileModifiedAt": "2026-01-01T12:00:00Z", "updatedAt": "2026-01-02T12:00:00Z", "checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "thumbhash": "fixture-hash", "width": 640, "height": 400, "isEdited": False, **dated_assets.get(asset_id, {}), **extra}
+        class MockImmich(http.server.BaseHTTPRequestHandler):
+            # Match Immich's persistent HTTP/1.1 responses. The old default 1.0
+            # fixture repeatedly closed sockets; concurrent enrichment exposed
+            # intermittent Windows WSAECONNABORTED (10053) reads even on passing runs.
+            protocol_version = "HTTP/1.1"
+            def log_message(self, *_):
+                pass
+            def send(self, status, value=None, content_type="application/json"):
+                if self.path.startswith("/api/"):
+                    fields = ("id", "checksum", "updatedAt", "fileModifiedAt", "thumbhash", "width", "height", "isEdited")
+                    audit.append({"at": time.monotonic(), "account": getattr(self, "account", None), "path": self.path, "status": status,
+                                  "behavior": dict(behavior), "asset": {k: value.get(k) for k in fields} if isinstance(value, dict) else None,
+                                  "faceCount": len(value) if isinstance(value, list) else None})
+                body = json.dumps(value).encode() if content_type == "application/json" else value
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def credentials(self):
+                self.account = accounts.get(self.headers.get("x-api-key"))
+                if self.account is None:
+                    self.send(401, {"error": "Invalid key"})
+                    return False
+                assert self.headers.get("x-test-proxy") == source_header
+                assert self.headers.get("Authorization") is None
+                assert self.headers.get("x-frame-client") is None
+                calls.append((self.command, self.path))
+                return True
+            def do_GET(self):
+                if not self.credentials():
+                    return
+                if self.path == "/api/albums":
+                    self.send(200, [{"id": ALBUM1, "albumName": self.account + " album", "assetCount": 5}] + ([{"id": ALBUM2, "albumName": "Invalid page test", "assetCount": 1}, {"id": ALBUM3, "albumName": "Freshness test", "assetCount": 5}] + [{"id": album, "albumName": "Selection boundary", "assetCount": 0} for album in many_albums] if self.account == "default" else []))
+                elif self.path.startswith("/api/albums/"):
+                    # Current API intentionally has no assets property.
+                    self.send(403 if self.account != "default" and self.path.endswith(ALBUM2) else 200, {"id": self.path.rsplit("/", 1)[1], "albumName": self.account + " album", "assetCount": 5})
+                elif self.path.startswith("/api/faces?id="):
+                    x = {"default": 64, "other": 384, "rotated": 192}[self.account]
+                    self.send(200, [{"id": "PRIVATE FACE ID", "person": {"id": "PRIVATE PERSON ID", "name": "PRIVATE PERSON NAME"}, "imageWidth": 640, "imageHeight": 400, "boundingBoxX1": x, "boundingBoxY1": 40, "boundingBoxX2": x + 64, "boundingBoxY2": 160}])
+                elif "/thumbnail?size=preview" in self.path:
+                    if behavior.get("blockPreviewAccount") == self.account:
+                        preview_entered.set()
+                        assert preview_release.wait(10), "Concurrent rotation test timed out"
+                    if behavior["redirect"]:
+                        self.send_response(302)
+                        self.send_header("Location", "/credential-sink")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    else:
+                        self.send(200, data if self.account == "default" else data + self.account.encode(), "image/png")
+                elif self.path.startswith("/api/assets/"):
+                    self.send(404 if behavior["missing"] or (self.account != "default" and self.path.endswith(PHOTO2)) else 200, asset(self.path.rsplit("/", 1)[1], exifInfo={"description": self.account}))
+                else:
+                    self.send(500, {"error": "Unexpected endpoint"})
+            def do_POST(self):
+                if not self.credentials():
+                    return
+                assert self.path == "/api/search/metadata", "Adapter attempted a modifying POST"
+                # HttpClient.JsonContent may use HTTP/1.1 chunked framing.
+                if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                    chunks = bytearray()
+                    while True:
+                        size = int(self.rfile.readline().split(b";", 1)[0].strip(), 16)
+                        assert len(chunks) + size < 65536
+                        if size == 0:
+                            while self.rfile.readline().strip():
+                                pass
+                            break
+                        chunks.extend(self.rfile.read(size))
+                        assert self.rfile.read(2) == b"\r\n"
+                    payload = json.loads(chunks)
+                else:
+                    payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                assert payload["albumIds"] in [[ALBUM1], [ALBUM2], [ALBUM3]]
+                assert payload["type"] == "IMAGE" and payload["withDeleted"] is False
+                assert payload["isOffline"] is False
+                if self.account != "default":
+                    assert payload["albumIds"] == [ALBUM1]
+                    self.send(200, {"assets": {"items": [asset(PHOTO1, exifInfo={"description": self.account})], "nextPage": None}})
+                elif payload["albumIds"] == [ALBUM2]:
+                    self.send(200, {"assets": {"items": [], "nextPage": "1"}})
+                elif payload["albumIds"] == [ALBUM3]:
+                    # Deliberately unsorted, with a duplicate also shared individually.
+                    self.send(200, {"assets": {"items": [asset(i) for i in [recent_capture, scan_tie, explicit_old, legacy_date, new_scan, explicit_old]], "nextPage": None}})
+                elif payload["page"] == 1:
+                    self.send(200, {"assets": {"items": [asset(PHOTO1), asset(VIDEO, type="VIDEO"), asset(hidden, visibility="hidden"), asset(trashed, isTrashed=True)], "nextPage": "2"}})
+                elif payload["page"] == 2:
+                    self.send(200, {"assets": {"items": [asset(PHOTO2)], "nextPage": None}})
+                else:
+                    raise AssertionError("Unexpected pagination")
+        upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockImmich)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        env.update({"Frame__Mode": "Immich", "Frame__ImmichUrl": "http://127.0.0.1:" + str(upstream.server_port), "Frame__ImmichApiKey": api_key, "Frame__AllowImmichHttp": "true", "Frame__ImmichHeaders__x-test-proxy": source_header})
+        start()
+        assert request("GET", "/api/admin/health", bearer=token)["immichReachable"] is True
+        mock_photos = request("GET", "/api/admin/library/photos?albumId=" + ALBUM1, bearer=token)
+        assert [p["id"] for p in mock_photos] == [PHOTO1, PHOTO2]
+        assert sum(method == "POST" for method, _ in calls) == 2
+        request("GET", "/api/admin/library/photos?albumId=" + ALBUM2, bearer=token, expected=502)
+        request("PATCH", "/api/admin/frames/" + mid, {"photoIds": [], "albumIds": [ALBUM1]}, token)
+        request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, raw=True)
+        behavior["redirect"] = True
+        request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, expected=502)
+        assert not any(path == "/credential-sink" for _, path in calls)
+        behavior["redirect"] = False
+        behavior["missing"] = True
+        request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, expected=404)
+        checks.append("Immich v3.3 album details without assets; scoped read-only paginated search; video/hidden/trash filtering; malformed pagination fails closed")
+        checks.append("upstream credentials isolated from device tokens; redirects never followed; source photo revocation checked before media")
+        behavior["missing"] = False
+
+        large = request("POST", "/api/admin/frames", {"name": "Album limit fixture"}, token, expected=201)
+        large_id = large["frame"]["id"]
+        # Distinct IDs isolate this test from the intentional revocation above:
+        # PHOTO1 is correctly negative-cached for25 seconds after its404.
+        large_direct = ["00000000-0000-0000-0000-000000000401", "00000000-0000-0000-0000-000000000402"]
+        request("PATCH", "/api/admin/frames/" + large_id, {"photoIds": large_direct}, token)
+        for size in (58, 200):
+            before = len(calls)
+            saved = request("PATCH", "/api/admin/frames/" + large_id, {"albumIds": many_albums[:size]}, token)
+            assert saved["albumIds"] == many_albums[:size] and saved["photoIds"] == large_direct
+            assert calls[before:] == [("GET", "/api/albums")], "Saving albums validates the source list once without crawling each album"
+            assert saved["settings"]["maxCachePhotos"] == 500
+        failure = request("PATCH", "/api/admin/frames/" + large_id, {"albumIds": many_albums}, token, expected=400)
+        assert failure["error"] == "Select at most 200 whole albums per frame; this request contains 201."
+        stop(); start()
+        persisted = request("GET", "/api/admin/frames/" + large_id, bearer=token)
+        assert persisted["albumIds"] == many_albums[:200] and persisted["photoIds"] == large_direct
+        request("DELETE", "/api/admin/frames/" + large_id, bearer=token, expected=204)
+        checks.append("58 and 200 whole-album assignments save intact with two direct photos; 201 rejects precisely without mutation; settings/count cap preserved, one upstream list validation and restart persistence")
+
+        freshness = request("POST", "/api/admin/frames", {"name": "Bounded freshness test"}, token, expected=201)
+        fresh_id, fresh_token = freshness["frame"]["id"], freshness["token"]
+        request("PATCH", "/api/admin/frames/" + fresh_id, {"albumIds": [ALBUM3], "photoIds": [explicit_old], "settings": {"maxCachePhotos": 2, "order": "chronological"}}, token)
+        fresh_manifest = request("GET", "/api/frame/manifest", bearer=fresh_token)
+        selected_ids = lambda manifest: [p["id"] for p in manifest["photos"]]
+        selected = selected_ids(fresh_manifest)
+        assert len(selected) == len(set(selected)) == 2
+        assert fresh_manifest["settings"]["order"] == "chronological"
+        assert [p["cachePriority"] for p in fresh_manifest["photos"]] == [0,1]
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == selected
+        omitted = next(i for i in [explicit_old,new_scan,scan_tie,recent_capture,legacy_date] if i not in selected)
+        request("GET", "/api/frame/photos/" + omitted, bearer=fresh_token, expected=404)
+        state_frame = lambda: next(f for f in json.loads(state_path.read_text())["frames"] if f["id"] == fresh_id)
+        seed = state_frame()["cacheSelectionSeed"]
+        request("POST", "/api/frame/playback-order", {"order":"on-this-day"}, token, expected=401)
+        request("POST", "/api/frame/playback-order", {"order":"invalid"}, fresh_token, expected=400)
+        assert request("POST", "/api/frame/playback-order", {"order":"on-this-day"}, fresh_token) == {"order":"on-this-day"}
+        assert request("GET", "/api/admin/frames/"+fresh_id, bearer=token)["settings"]["order"] == "on-this-day"
+        assert state_frame()["cacheSelectionSeed"] == seed
+        request("POST", "/api/frame/playback-order", {"order":"shuffle"}, fresh_token)
+        request("POST", "/api/frame/timezone", {"timezone":"America/Chicago"}, token, expected=401)
+        request("POST", "/api/frame/timezone", {"timezone":"not-a-zone"}, fresh_token, expected=400)
+        assert request("POST", "/api/frame/timezone", {"timezone":"America/Chicago"}, fresh_token) == {"timezone":"America/Chicago"}
+        assert request("GET", "/api/admin/frames/"+fresh_id, bearer=token)["settings"]["timezone"] == "America/Chicago"
+        assert state_frame()["cacheSelectionSeed"] == seed
+        request("PATCH", "/api/admin/frames/" + fresh_id, {"settings":{"brightness":55}}, token)
+        assert state_frame()["cacheSelectionSeed"] == seed
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == selected
+        request("PATCH", "/api/admin/frames/" + fresh_id, {"settings":{"maxCachePhotos":1}}, token)
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == selected[:1]
+        changed = request("PATCH", "/api/admin/frames/" + fresh_id, {"photoIds":[explicit_old,recent_capture],"settings":{"maxCachePhotos":5}}, token)
+        assert "cacheSelectionSeed" not in changed
+        assert state_frame()["cacheSelectionSeed"] != seed
+        new_seed = state_frame()["cacheSelectionSeed"]
+        all_ids = selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token))
+        assert set(all_ids) == {explicit_old,new_scan,scan_tie,recent_capture,legacy_date}
+        replace = {"collectionId":fresh_manifest["collectionId"], "photoId":all_ids[0]}
+        request("POST", "/api/frame/cache/replace", replace, token, expected=401)
+        request("POST", "/api/frame/cache/replace", {**replace,"collectionId":DEFAULT_SOURCE}, fresh_token, expected=409)
+        assert request("POST", "/api/frame/cache/replace", replace, fresh_token) == {"removed":True}
+        assert request("POST", "/api/frame/cache/replace", replace, fresh_token) == {"removed":True}
+        assert state_frame()["cacheSelectionSeed"] == new_seed
+        assert len(state_frame()["cacheSkippedPhotos"]) == 1
+        assert "cacheSkippedPhotos" not in request("GET", "/api/admin/frames/"+fresh_id, bearer=token)
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == all_ids[1:]
+        request("GET", "/api/frame/photos/"+all_ids[0], bearer=fresh_token, expected=404)
+        assert not state_frame().get("hiddenPhotos"), "Cache removal must not hide an Immich image"
+        request("PATCH", "/api/admin/frames/" + fresh_id, {"photoIds":[recent_capture,explicit_old]}, token)
+        assert state_frame()["cacheSelectionSeed"] == new_seed
+        stop()
+        start()
+        assert state_frame()["cacheSelectionSeed"] == new_seed
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == all_ids[1:]
+        request("PATCH", "/api/admin/frames/" + fresh_id, {"albumIds":[],"photoIds":[]}, token)
+        assert state_frame()["cacheSelectionSeed"] != new_seed
+        assert state_frame()["cacheSkippedPhotos"] == []
+        assert selected_ids(request("GET", "/api/frame/manifest", bearer=fresh_token)) == []
+        request("GET", "/api/frame/photos/" + explicit_old, bearer=fresh_token, expected=404)
+        request("DELETE", "/api/admin/frames/" + fresh_id, bearer=token, expected=204)
+        checks.append("random unique capped sample stable across polls, settings, reorder and restart; assignment changes rotate private seed; outside-cap media and revoked selections denied")
+
+        # The same upstream IDs deliberately resolve to different content/access for
+        # different accounts: accidental shared caches would fail these assertions.
+        request("GET", "/api/admin/sources", bearer=mt, expected=401)
+        request("POST", "/api/admin/sources", {"name": "Invalid", "apiKey": invalid_key}, token, expected=502)
+        assert len(request("GET", "/api/admin/sources", bearer=token)) == 1
+        other = request("POST", "/api/admin/sources", {"name": "Other library", "apiKey": other_key}, token, expected=201)
+        sid = other["id"]
+        assert set(other) == {"id", "name", "isDefault", "configured"} and other["configured"]
+        separate = request("POST", "/api/admin/frames", {"name": "Separate account", "sourceId": sid}, token, expected=201)
+        fid, ft = separate["frame"]["id"], separate["token"]
+        request("PATCH", "/api/admin/frames/" + fid, {"albumIds": [ALBUM2]}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + fid, {"photoIds": [PHOTO2]}, token, expected=400)
+        request("PATCH", "/api/admin/frames/" + fid, {"albumIds": [ALBUM1]}, token)
+        default_manifest = request("GET", "/api/frame/manifest", bearer=mt)
+        other_manifest = request("GET", "/api/frame/manifest", bearer=ft)
+        assert len(default_manifest["photos"]) == 2 and len(other_manifest["photos"]) == 1
+        assert other_manifest["photos"][0]["albumName"] == "other album"
+        assert other_manifest["photos"][0]["description"] == "other"
+        assert other_manifest["collectionId"] != default_manifest["collectionId"]
+        _, default_photo = wait_focus(mt, 0.1)
+        _, other_photo = wait_focus(ft, 0.6)
+        assert default_photo["mediaRevision"] == other_photo["mediaRevision"], "Mock revisions deliberately collide across accounts"
+        assert "PRIVATE" not in json.dumps([default_photo, other_photo])
+        assert request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, raw=True)[0] == data
+        assert request("GET", "/api/frame/photos/" + PHOTO1, bearer=ft, raw=True)[0] == data + b"other"
+        request("GET", "/api/frame/photos/" + PHOTO2, bearer=ft, expected=404)
+        assert request("GET", "/api/admin/library/photos?albumId=" + ALBUM1 + "&sourceId=" + sid, bearer=token)[0]["description"] == "other"
+        assert request("GET", "/api/admin/library/photos/" + PHOTO1 + "/thumbnail?sourceId=" + sid, bearer=token, raw=True)[0] == data + b"other"
+        request("DELETE", "/api/admin/sources/" + sid, bearer=token, expected=409)
+        checks.append("two credential-scoped accounts with identical upstream IDs keep metadata/media/access caches isolated; invalid keys never persisted; API outputs redact keys")
+
+        request("PATCH", "/api/admin/sources/" + sid, {"apiKey": invalid_key}, token, expected=502)
+        assert request("GET", "/api/frame/manifest", bearer=ft)["collectionId"] == other_manifest["collectionId"]
+        # Keep an old-credential media request in flight during replacement. Its lease
+        # must survive safely but its response must fail closed after config changes.
+        behavior["blockPreviewAccount"] = "other"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(request, "GET", other_manifest["photos"][0]["imageUrl"], bearer=ft, expected=409)
+            try:
+                assert preview_entered.wait(5), "Media request did not reach the mock"
+                hidden_before_rotation = request("POST", "/api/frame/hidden", {"collectionId": other_manifest["collectionId"], "photoId": PHOTO1, "hidden": True}, ft)
+                request("PATCH", "/api/admin/sources/" + sid, {"apiKey": rotated_key}, token)
+            finally:
+                preview_release.set()
+            pending.result(timeout=10)
+        behavior.pop("blockPreviewAccount")
+        rotated_manifest = request("GET", "/api/frame/manifest", bearer=ft)
+        assert rotated_manifest["collectionId"] != other_manifest["collectionId"]
+        assert rotated_manifest["hiddenState"]["entries"] == [] and rotated_manifest["hiddenState"]["version"] > hidden_before_rotation["hiddenVersion"]
+        request("GET", other_manifest["photos"][0]["imageUrl"], bearer=ft, expected=409)
+        request("GET", "/api/frame/photos/" + PHOTO1 + "?collectionId=", bearer=ft, expected=409)
+        assert rotated_manifest["photos"][0]["description"] == "rotated"
+        wait_focus(ft, 0.3)
+        assert request("GET", "/api/frame/photos/" + PHOTO1, bearer=ft, raw=True)[0] == data + b"rotated"
+        assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"] == default_manifest["collectionId"]
+        stop()
+        start()
+        assert request("GET", "/api/frame/manifest", bearer=ft)["collectionId"] == rotated_manifest["collectionId"]
+        assert request("GET", "/api/frame/photos/" + PHOTO1, bearer=ft, raw=True)[0] == data + b"rotated"
+        private_state = json.loads(state_path.read_text())
+        assert next(s for s in private_state["sources"] if s["id"] == sid)["apiKey"] == rotated_key
+        assert api_key not in state_path.read_text() and other_key not in state_path.read_text()
+        checks.append("source credential replacement validates first, rejects in-flight old-source media, retires only its own caches, changes opaque collection ID, and survives restart privately")
+
+        changed = request("PATCH", "/api/admin/frames/" + mid, {"sourceId": sid}, token)
+        assert changed["albumIds"] == [] and changed["photoIds"] == []
+        cleared = next(f for f in json.loads(state_path.read_text())["frames"] if f["id"] == mid)
+        assert cleared["albumAssignedAt"] == {} and cleared["photoAssignedAt"] == {}
+        assert request("GET", "/api/frame/manifest", bearer=mt)["photos"] == []
+        request("PATCH", "/api/admin/frames/" + mid, {"sourceId": DEFAULT_SOURCE, "photoIds": [PHOTO2]}, token)
+        request("PATCH", "/api/admin/frames/" + mid, {"sourceId": sid, "photoIds": [PHOTO2]}, token, expected=400)
+        unchanged = request("GET", "/api/admin/frames/" + mid, bearer=token)
+        assert unchanged["sourceId"] == DEFAULT_SOURCE and unchanged["photoIds"] == [PHOTO2]
+        request("PATCH", "/api/admin/frames/" + mid, {"sourceId": sid, "photoIds": [PHOTO1]}, token)
+        request("PATCH", "/api/admin/frames/" + mid, {"sourceId": DEFAULT_SOURCE}, token)
+        request("DELETE", "/api/admin/frames/" + fid, bearer=token, expected=204)
+        request("DELETE", "/api/admin/sources/" + sid, bearer=token, expected=204)
+        request("GET", "/api/admin/library/albums?sourceId=" + sid, bearer=token, expected=404)
+        assert sid not in state_path.read_text() and rotated_key not in state_path.read_text()
+        checks.append("frame source switch clears old selections atomically; supplied selections validate against new source; in-use/default sources cannot be deleted")
+
+        collection_before = request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
+        stop()
+        env["Frame__ImmichApiKey"] = rotated_key
+        start()
+        assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"] != collection_before
+        assert all(secret not in (work / "server.log").read_text(errors="replace") for secret in source_secrets)
+        checks.append("default environment key rotation invalidates collection across restart; logs contain no source/proxy secrets")
+
+        # Administrator replacement is deliberately last: every earlier group
+        # retains its independent bootstrap-login setup and device credentials.
+        replacement, contender_a, contender_b = [secrets.token_hex(32) for _ in range(3)]
+        source_secrets.extend([token, replacement, contender_a, contender_b])
+        before_admin_change = request("GET", "/api/admin/frames", bearer=token)
+        sources_before_admin_change = request("GET", "/api/admin/sources", bearer=token)
+        request("POST", "/api/admin/access-key", {"currentToken": token, "newToken": replacement}, mt, expected=401)
+        request("POST", "/api/admin/access-key?token=" + token, {"currentToken": token, "newToken": replacement}, expected=401)
+        request("POST", "/api/admin/access-key", {"currentToken": replacement, "newToken": contender_a}, token, expected=403)
+        request("POST", "/api/admin/access-key", {"currentToken": token, "newToken": token}, token, expected=400)
+        request("POST", "/api/admin/access-key", {"currentToken": token, "newToken": "too short"}, token, expected=400)
+        request("POST", "/api/admin/access-key", {"currentToken": token, "newToken": replacement, "unexpected": True}, token, expected=400)
+        response_bytes, response_headers = request("POST", "/api/admin/access-key", {"currentToken": token, "newToken": replacement}, token, raw=True)
+        assert json.loads(response_bytes) == {"changed": True, "generation": 1}
+        assert response_headers["Cache-Control"] == "no-store"
+        request("GET", "/api/admin/frames", bearer=token, expected=401)
+        assert request("GET", "/api/admin/frames", bearer=replacement) == before_admin_change
+        assert request("GET", "/api/admin/sources", bearer=replacement) == sources_before_admin_change
+        request("GET", "/api/frame/manifest", bearer=mt)
+        request("GET", "/api/frame/manifest", bearer=mt, edge_value=None, expected=403)
+        stored = state_path.read_text()
+        assert token not in stored and replacement not in stored
+        assert json.loads(stored)["administrator"]["tokenHash"] == hashlib.sha256(replacement.encode()).hexdigest()
+        stop(); start()
+        request("GET", "/api/admin/frames", bearer=token, expected=401)
+        request("GET", "/api/admin/frames", bearer=replacement)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda candidate: request("POST", "/api/admin/access-key", {"currentToken": replacement, "newToken": candidate}, replacement, expected=(200, 401, 409)), [contender_a, contender_b]))
+        assert sum(reply.get("changed") is True for reply in outcomes) == 1
+        winner = contender_a if outcomes[0].get("changed") else contender_b
+        loser = contender_b if winner == contender_a else contender_a
+        request("GET", "/api/admin/frames", bearer=replacement, expected=401)
+        request("GET", "/api/admin/frames", bearer=loser, expected=401)
+        assert request("GET", "/api/admin/frames", bearer=winner) == before_admin_change
+        stop(); env["Frame__AdminToken"] = ""; start()
+        request("GET", "/api/admin/frames", bearer=token, expected=401)
+        assert request("GET", "/api/admin/frames", bearer=winner) == before_admin_change
+        assert json.loads(state_path.read_text())["administrator"]["generation"] == 2
+        assert all(secret not in (work / "server.log").read_text(errors="replace") for secret in source_secrets)
+        checks.append("administrator replacement requires bearer plus current-key reentry; hash-only override persists without bootstrap fallback, exact no-secret/no-store response, races commit once, device/source/header state unchanged")
+        assert hashlib.sha256(dll.read_bytes()).hexdigest() == dll_sha256, "Controller binary changed during integration; rerun against a frozen build"
+        assert hashlib.sha256(Path(__file__).read_bytes()).hexdigest() == script_sha256, "Integration script changed during execution"
+        receipt = {"passed": True, "checks": checks, "workDirectory": str(work), "controllerDllSha256": dll_sha256, "testScriptSha256": script_sha256}
+        (work / "receipt.json").write_text(json.dumps(receipt, indent=2))
+        print(json.dumps(receipt, indent=2))
+    finally:
+        (work / "synthetic-upstream-audit.json").write_text(json.dumps(audit, indent=2))
+        stop()
+        if upstream is not None:
+            upstream.shutdown()
+            upstream.server_close()
+        logfile.close()
+
+
+if __name__ == "__main__":
+    main()
