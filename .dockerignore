@@ -1,0 +1,17 @@
+**
+!controller/
+!controller/**
+!admin/
+!admin/**
+!deployment/
+!deployment/Dockerfile
+controller/bin/
+controller/obj/
+controller/data/
+controller/tests/
+admin/node_modules/
+admin/.cache/
+admin/dist/
+**/.env
+**/.env.*
+**/*.local.*
