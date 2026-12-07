@@ -1,8 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_ALBUM_ASSIGNMENTS, MAX_DIRECT_PHOTO_ASSIGNMENTS, assignmentLimitError, toggleAssignment } from '../src/assignmentLimits.js';
+import { MAX_ALBUM_ASSIGNMENTS, MAX_DIRECT_PHOTO_ASSIGNMENTS, assignmentLimitError, toggleAssignment, toggleAlbumAssignment, countAlbumAssignments } from '../src/assignmentLimits.js';
 
 const ids = count => Array.from({ length: count }, (_, index) => `item-${index}`);
+
+test('Camera uploads is independent of the whole-album budget in either selection order',()=>{
+  const managed='00000000-0000-0000-0000-000000000001~managed-uploads',full=ids(200);
+  const withManaged=toggleAlbumAssignment(full,managed,200);
+  assert.equal(withManaged.length,201);assert.equal(countAlbumAssignments(withManaged),200);
+  assert.equal(assignmentLimitError(withManaged,[]),'');
+  assert.deepEqual(toggleAlbumAssignment(withManaged,'extra-album',200),withManaged);
+  assert.deepEqual(toggleAlbumAssignment(withManaged,managed,200),full);
+  let choices=[managed];for(const id of full)choices=toggleAlbumAssignment(choices,id,200);
+  assert.equal(choices.length,201);
+});
 test('58 albums and two direct photos are valid without changing either list', () => {
   const albums = ids(58), photos = ['one', 'two'];
   assert.equal(assignmentLimitError(albums, photos), '');
