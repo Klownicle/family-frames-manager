@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.7.0/code35 / manager 0.7.0 - 2026-12-07
+
+- Select online playback from every eligible assigned photo, independently of the offline cache target. Reuse matching cached bytes before downloading an image.
+- Shuffle visits each assigned photo once per cycle; small persisted cursors survive app restarts. New assignment scopes start a fresh sequence. Chronological and weighted On This Day modes use the full online collection.
+- Prefetch at most the current and next online files within the existing byte budget/free-space reserve. Keep the offline sample and use it when the controller or image cannot be reached; retry online automatically.
+- Preserve Previous/Next history, revision checks, per-frame hidden images and local library disabling. Revalidate online files against assignment/removal changes on manifest polls. Report online versus saved playback and full-library count to management.
+
 ## Android0.6.1/code34 / manager0.6.1 — 2026-12-07
 
 - Remove the world-map picker from the app and manager; retain location search and manual coordinates. Correct persistent update-notice help text.
