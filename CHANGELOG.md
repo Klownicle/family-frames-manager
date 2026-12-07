@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.9.0/code37 / manager 0.9.0 - 2026-12-07
+
+- Add Alternate Libraries (Off, Daily, Weekly, Monthly) under Slideshow configuration in the app and manager. Play one enabled, shared library per calendar period in the frame's time zone.
+- Use midnight, Monday midnight and the first of the month as boundaries. Keep a stable round-robin cycle across restarts, include local library disabling, and report the active library and next change.
+- Apply rotation to online selection, offline fallback, history and in-flight renders for every photo order, including Today. Retain the existing mixed offline sample; wait instead of using another library when the active one has no eligible saved photos.
+- Preserve existing settings and sharing with Off as the default. Publish build37 pending owner approval; no device installation or automatic mode change.
+
 ## Android 0.8.0/code36 / manager 0.8.0 - 2026-12-07
 
 - Add Today photo order to on-frame Slideshow configuration and manager settings. Cycle through today's assigned photos in capture-time order, discover new uploads, then loop from the beginning.
