@@ -12,6 +12,7 @@ export function StorageSummary({ frame, budgetBytes }) {
   return <section className="storage-card" aria-label="Reported frame storage">
     <div className="storage-heading"><div><p className="eyebrow">Room for your memories</p><h3>Frame storage</h3></div><span className={`storage-state ${heartbeat?.cacheState === 'error' ? 'attention' : ''}`}>{states[heartbeat?.cacheState] || 'Storage status unavailable'}</span></div>
     <p className={`storage-report ${freshness.stale ? 'stale' : ''}`}>Internal storage available to apps Â· {freshness.label}</p>
+    {heartbeat?.playbackMode && <p className="storage-report">{heartbeat.playbackMode === 'online' ? 'Playing from the full online library' : 'Playing saved photos'}{Number.isSafeInteger(heartbeat.playbackTotal) && heartbeat.playbackTotal > 0 ? ` · ${heartbeat.playbackTotal.toLocaleString()} assigned photos` : ''}. Cached copies are reused when selected; the offline cache target does not limit online playback.</p>}
     {storage.valid ? <>
       <div className="storage-total"><strong>{formatStorage(storage.free)}</strong><span>free of {formatStorage(storage.total)}</span></div>
       <div className="storage-bar" role="img" aria-label={`Photos ${formatStorage(storage.photos)}, other storage ${formatStorage(storage.other)}, free space ${formatStorage(storage.free)} of ${formatStorage(storage.total)} total`}>
