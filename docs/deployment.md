@@ -63,6 +63,6 @@ restore was not exercised in the pilot, so test your backup process on a separat
 
 ## Schema migration and rollback
 
-Current state schema3 migrates schemas1/2 and retains existing records. Back up state plus APK
-files together before upgrading. Older binaries reject schema3; rollback needs the matching
+Current state schema4 migrates schemas1/2/3 and retains existing records. Back up state plus APK
+files together before upgrading. Older binaries reject schema4; rollback needs the matching
 pre-upgrade state and previous image, not an old image against the migrated data.

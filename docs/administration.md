@@ -69,11 +69,4 @@ and20-second screenshot freshness bound the RAM-only support state.
 
 ## Releases
 
-Upload a verified Family Frame APK (maximum64MiB), inspect version/hash and assign to a frame.
-The app verifies size/hash/package/increasing version/signer and requires user-approved installation.
-Download catalogued releases through the authenticated site. Startup checking can be automatic;
-installation is not. Launcher/Rethink/firmware updates are outside this channel.
-
-Retention defaults to latest5 releases, configurable1–100. Apply/upload prunes older unassigned
-entries/files; assigned older releases are protected and may exceed the limit. Already-open downloads
-retain their handle. Reapply after unassigning if immediate retirement is wanted.
+See [GitHub source, approval, pins and offline copies](github-releases.md). Imported/uploaded APKs need owner approval. Followers receive the newest approved build; a specific approved version can be pinned. Latest approved and assigned copies survive retention. Administrator downloads remain available. See weather-and-clock.md for shared overlay settings.

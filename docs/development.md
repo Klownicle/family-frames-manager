@@ -26,7 +26,7 @@ Do not point tests at the production controller or use real credentials. The int
 starts its own isolated fake Immich/controller and writes private transient receipts under local/.
 
 `npm ci` uses the committed lockfile; do not replace it with an unpinned install when reproducing
-the snapshot. The manager version0.2.2 is this packaged product release; it is distinct from
+the snapshot. The manager version0.6.0 is this packaged product release; it is distinct from
 the backend assembly's default version and the Android app's version. Update Docker image tags,
 VERSION and release metadata together for future manager versions.
 
@@ -39,3 +39,5 @@ Before publishing, run relevant tests/build, validate Compose without printing s
 archive membership, compare source hashes, and scan recursively for known private credentials
 and private-key markers. Keep APK signers and firmware backups separate. Release only verified
 current files and SHA256SUMS; never bundle a live Docker volume or server environment.
+
+Run GitHubReleaseTests.csproj, WeatherTests.csproj and LocationSearchTests.csproj. Admin has59 tests; `node --test admin/tests/*.test.mjs` discovers them. Schema4 rollback requires its matching previous state backup.

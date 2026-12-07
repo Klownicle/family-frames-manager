@@ -1,35 +1,23 @@
-# Validation and practical limits — December 7, 2026
+# Validation and limits — December7,2026
 
-Current artifacts: Android 0.2.3/code26, manager 0.2.2, unchanged launcher 0.5.0/code5.
-All observations concern the single stock Android 8.1 pilot; they do not establish fleet endurance.
+Latest artifacts: Android0.6.0/code33, manager0.6.0. Launcher0.5.0/code5 is unchanged.
+Tests concern one rooted Android8.1 pilot, not broad device compatibility or fleet endurance.
 
-- Isolated HTTP integration: 24 groups passed, including multi-source authorization, persistence,
-  managed uploads, cache inventory, remote-session bounds, source-key replacement and shared-setting conflicts.
-- Shared settings controller policy: 14 assertions passed. Admin: 55 tests and production build passed.
-- Actual React component in a synthetic browser fixture: device brightness 0 updated the open form,
-  an unsaved 22-second interval survived, and Save sent only that interval rather than stale brightness.
-- Native production-backed host checks: 36 cache revision, 27 hidden-state/outbox, 21 hidden-preview,
-  nine hidden-sync and nine day-buffer preservation assertions passed. Other established policy suites
-  cover gesture/zoom, random playback, storage, updates and time packets; see the executable tests.
-- The exact code26 APK preserved enrollment and all 500 existing main cache files when installed.
-  Its 56 core source/resource hashes match the release receipt and its signer is unchanged.
-- Device brightness 0 migrated to the manager; a native 40% edit reached the server while Settings
-  was open, a server 62% edit updated the device, and final brightness was restored to 0%.
-- Code25 physical drag tests showed movement, short-drag return and committed photo changes.
-  Actual two-finger input changed the viewport. User confirmed controls and press highlights.
-- Owner-approved remote capture/tap/stop worked. Code25 public-path captures took about3.5–3.7seconds
-  and a tap acknowledgment about2.3seconds. This is a measured example, not live-video performance.
-- A live restricted Camera uploads query returned1,541 photos. A second real account is not yet
-  enrolled; multi-source ID isolation/authorization is covered by synthetic integration.
-- On This Day preserved500 main selections while four supplemental matches produced504 total files.
-  The byte/free-space policy still applies; 500 is the main count, not a strict all-files limit.
-- Public header/device-auth checks passed in the pilot. Separate controller upgrades preserved its
-  private environment, settings/assignments and all six pre-existing Immich/proxy container identities.
-- Wrong-clock startup recovered via public time; graceful restart was observed. No reliable RTC
-  backup battery, prolonged power-off clock retention or hard power-cut durability is claimed.
+- Native host suites passed, including20 persistent-notice checks and22 weather/clock checks.
+- GitHub mirror/approval policy passed26 checks; weather/search/shared-setting checks passed23/24/14.
+- Isolated HTTP integration passed25 groups including approval authentication and device offers.
+- Admin59 tests and production build passed. An actual synthetic browser selected a location
+  and saved name/coordinates together; a no-match search preserved the saved place.
+- Physical0.5.0/code31 showed a selected place label and narrower weather above the wider clock.
+  Independent placement, control avoidance and widget persistence were previously observed.
+- All500 main cached photos were retained at the completed visual checkpoint. New0.6.0
+  approval/persistent-banner device results will be recorded in the release notes as completed.
+- Separate manager upgrades preserved private environment, frame settings/assignments and
+  six original Immich/proxy container identities. Existing Immich services were not modified.
+- Public artifact manifests identify the exact original signer and core source/resource hashes.
 
-Still unverified: complete firmware restore, full recovery-menu navigation, RESET pinhole behavior,
-power-plus-OTG keyboard, flash endurance, low-space soak, broad device-wide default-deny networking
-and large-fleet scaling. Sleep is app black/dim, not certified hardware backlight-off. Factory root,
-permissive SELinux and Android8.1 remain residual limits. Offline devices learn revocations only on reconnect.
-No runtime keys, firmware, personal photos or raw private diagnostics are published.
+Unverified: complete firmware restoration/recovery-menu navigation, RESET behavior, powered OTG,
+long power-off RTC retention, hard power-cut durability, flash/low-space endurance and fleet scale.
+Sleep remains app black/dim; hardware backlight-off with touch/scheduled wake needs verification.
+App-window remote support cannot show separate Android/system/permission windows. Installation
+requires device approval. No firmware, private runtime state, diagnostics or photos are published.
