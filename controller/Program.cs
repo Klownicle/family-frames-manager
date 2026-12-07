@@ -265,7 +265,7 @@ app.MapPost("/api/frame/libraries",(LibraryPreferenceRequest request,HttpContext
 
 app.MapGet("/api/admin/frames/{id}/cache",async(string id,int? offset,int? limit,CancellationToken ct)=>{
     var frame=store.Frame(Security.Id(id));using var account=sources.AcquireFrame(frame);var inventory=frame.Heartbeat?.Inventory;
-    int start=offset??0,count=limit??24;if(start<0||start>1100||count is <1 or >48)throw new ApiException(400,"Invalid cache page.");
+    int start=offset??0,count=limit??24;if(start<0||start>1102||count is <1 or >48)throw new ApiException(400,"Invalid cache page.");
     if(inventory is null||inventory.CollectionId!=account.Source.CollectionId)return Results.Ok(new {reportedAt=frame.LastSeen,stale=true,collectionId=account.Source.CollectionId,total=0,items=Array.Empty<object>()});
     var assigned=await CachePolicy.Eligible(account.Frame,account.Library,ct);account.EnsureCurrent();
     var items=inventory.PhotoIds.Skip(start).Take(count).Select(id=>{var photo=assigned.Find(id);return photo is null?(object)new {id,available=false}:new {id,available=true,photo.AlbumName,photo.TakenAt,sourceName=photo.SourceName??account.Source.Name};}).ToArray();
@@ -366,14 +366,18 @@ app.MapGet("/api/admin/release-source",(GitHubReleaseMirror mirror)=>Results.Ok(
 app.MapPut("/api/admin/release-source",(GitHubReleaseSettings settings)=>{settings.Validate();lock(releaseGate)store.Change(db=>{db.ReleaseSource=settings;return true;});return Results.Ok(settings);});
 app.MapPost("/api/admin/release-source/check",async(GitHubReleaseMirror mirror,CancellationToken ct)=>Results.Ok(await mirror.Check(ct,true)));
 
-app.MapGet("/api/frame/manifest", async (int? protocol, HttpContext context) =>
+app.MapGet("/api/frame/manifest", async (int? protocol, string? online, HttpContext context) =>
 {
     var frame = Current(context, store);
     using var account = sources.AcquireFrame(frame);
     frame = account.Frame;
     var assigned = await CachePolicy.Eligible(frame, account.Library, context.RequestAborted);
-    var photos = assigned.Select(frame, account.Source.CollectionId,legacyDaySelection:protocol!=2);
-    var dayPhotos = protocol==2 ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
+    var modern=protocol is >=2;
+    var photos = assigned.Select(frame, account.Source.CollectionId,legacyDaySelection:!modern);
+    var dayPhotos = modern ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
+    var playable=protocol is >=3?assigned.Playable(frame,account.Source.CollectionId):[];
+    var retainedIds=OnlinePlayback.RetainedIds(online);
+    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray()}:null;
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
     var release = ReleaseCatalog.Offer(store.Snapshot(),frame);
@@ -385,7 +389,14 @@ app.MapGet("/api/frame/manifest", async (int? protocol, HttpContext context) =>
     account.EnsureCurrent();
     Unchanged(context, store, frame);
     string revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { frame.ConfigVersion, account.Source.CollectionId, photos = outputPhotos, onThisDay=dayOutput, hiddenState, frame.Settings, update }, Security.Json))).ToLowerInvariant();
-    return Results.Ok(new { protocolVersion = 2, frameId = frame.Id, collectionId = account.Source.CollectionId, frame.Name, frame.ConfigVersion, revision, frame.Settings, photos = outputPhotos, onThisDay = new {photos=dayOutput}, libraries = account.Libraries(), hiddenState, update });
+    return Results.Ok(new { protocolVersion = protocol is >=3?3:2, frameId = frame.Id, collectionId = account.Source.CollectionId, frame.Name, frame.ConfigVersion, revision, frame.Settings, photos = outputPhotos, onThisDay = new {photos=dayOutput}, playback, libraries = account.Libraries(), hiddenState, update });
+});
+app.MapPost("/api/frame/playback",async(OnlinePlaybackRequest request,HttpContext context)=>{
+    var frame=Current(context,store);using var account=sources.AcquireFrame(frame);frame=account.Frame;
+    if(request.CollectionId!=account.Source.CollectionId)throw new ApiException(409,"Photo collection changed; refresh synchronization.");
+    var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var playable=eligible.Playable(frame,account.Source.CollectionId);
+    var next=OnlinePlayback.Next(playable,frame,request);account.EnsureCurrent();Unchanged(context,store,frame);
+    return Results.Ok(new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),collectionId=account.Source.CollectionId,total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),photo=next is null?null:DevicePhoto(next,account,focusService,-1),exhausted=next is null});
 });
 app.MapPost("/api/admin/frames/{id}/remote",(string id)=>{var frame=store.Frame(Security.Id(id));return Results.Ok(remote.Start(frame.Id));});
 app.MapGet("/api/admin/frames/{id}/remote",(string id)=>{store.Frame(Security.Id(id));return Results.Ok(new {session=remote.Status(id)});});
@@ -463,7 +474,7 @@ app.MapPost("/api/frame/cache/replace", async (CacheReplaceRequest request, Http
     });
     return Results.Ok(new { removed = true });
 });
-app.MapGet("/api/frame/photos/{id}", async (string id, string? collectionId, string? mediaRevision, HttpContext context) =>
+app.MapGet("/api/frame/photos/{id}", async (string id, string? collectionId, string? mediaRevision, string? playbackScope, HttpContext context) =>
 {
     id = Security.Id(id);
     var frame = Current(context, store);
@@ -471,7 +482,10 @@ app.MapGet("/api/frame/photos/{id}", async (string id, string? collectionId, str
     frame = account.Frame;
     if (collectionId != account.Source.CollectionId) throw new ApiException(409, "Photo collection changed; refresh the manifest.");
     var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var selected=eligible.Select(frame,account.Source.CollectionId);
-    if(!selected.Concat(eligible.TodayBuffer(frame,account.Source.CollectionId,selected)).Concat(eligible.Select(frame,account.Source.CollectionId,legacyDaySelection:true)).Any(p=>p.Id==id))throw new ApiException(404,"Photo is not assigned to this frame.");
+    bool onlinePlayback=playbackScope is not null;
+    if(onlinePlayback&&playbackScope!=OnlinePlayback.Scope(frame,account.Source.CollectionId))throw new ApiException(409,"Playback collection changed; refresh synchronization.");
+    var allowed=onlinePlayback?eligible.Playable(frame,account.Source.CollectionId):selected.Concat(eligible.TodayBuffer(frame,account.Source.CollectionId,selected)).Concat(eligible.Select(frame,account.Source.CollectionId,legacyDaySelection:true));
+    if(!allowed.Any(p=>p.Id==id))throw new ApiException(404,"Photo is not assigned to this frame.");
     var media = await account.Library.Preview(id, context.RequestAborted, mediaRevision);
     Unchanged(context, store, frame);
     return Results.File(media.Bytes, media.ContentType);
@@ -563,6 +577,11 @@ static Frame Unchanged(HttpContext context, StateStore store, Frame prior)
     if (current.ConfigVersion != prior.ConfigVersion) throw new ApiException(409, "Frame configuration changed; retry synchronization.");
     return current;
 }
+static object DevicePhoto(Photo photo,FrameLibraryLease account,FaceFocusService focus,int priority)=>new {
+    photo.Id,photo.AlbumName,photo.TakenAt,photo.Description,photo.MediaRevision,sourceId=photo.SourceId??account.Frame.SourceId,sourceName=photo.SourceName??account.Source.Name,
+    focusRegion=account.Focus(focus,photo),cachePriority=priority,
+    imageUrl="/api/frame/photos/"+photo.Id+"?collectionId="+account.Source.CollectionId+"&playbackScope="+OnlinePlayback.Scope(account.Frame,account.Source.CollectionId)+(photo.MediaRevision is null?"":"&mediaRevision="+photo.MediaRevision)
+};
 static async Task Error(HttpContext context, int status, string message)
 {
     if (context.Response.HasStarted) return;

@@ -74,12 +74,15 @@ public sealed record Heartbeat
     public CacheInventory? Inventory { get; init; }
     public string? Error { get; init; }
     public string? WeatherError { get; init; }
+    public string? PlaybackMode { get; init; }
+    public int? PlaybackTotal { get; init; }
 
     public void Validate()
     {
         if (UptimeSeconds < 0 || VersionCode < 0 || CachedPhotos is < 0 or > 1000 || FreeBytes < 0 || AppVersion is null || AppVersion.Length > 80 || (Error?.Length ?? 0) > 300 || (CurrentPhotoId?.Length ?? 0) > 80)
             throw new ApiException(400, "Invalid heartbeat.");
         if((WeatherError?.Length??0)>300)throw new ApiException(400,"Invalid weather status.");
+        if(PlaybackMode is not (null or "online" or "offline") || PlaybackTotal is <0)throw new ApiException(400,"Invalid playback status.");
         Device?.Validate();Inventory?.Validate();
         // Optional fields preserve compatibility with existing devices. A complete
         // storage sample must describe one volume; never manufacture missing values.

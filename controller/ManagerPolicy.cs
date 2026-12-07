@@ -46,7 +46,7 @@ public sealed record CacheInventory(string CollectionId,string[] PhotoIds)
     public void Validate()
     {
         Security.Id(CollectionId);
-        if(PhotoIds is null||PhotoIds.Length>1100||PhotoIds.Any(id=>id is null))throw new ApiException(400,"Invalid cache inventory.");
+        if(PhotoIds is null||PhotoIds.Length>1102||PhotoIds.Any(id=>id is null))throw new ApiException(400,"Invalid cache inventory.");
         foreach(string id in PhotoIds)Security.Id(id);
         if(PhotoIds.Distinct().Count()!=PhotoIds.Length)throw new ApiException(400,"Duplicate inventory entries.");
     }
