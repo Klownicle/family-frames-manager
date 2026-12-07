@@ -41,3 +41,5 @@ and private-key markers. Keep APK signers and firmware backups separate. Release
 current files and SHA256SUMS; never bundle a live Docker volume or server environment.
 
 Run GitHubReleaseTests.csproj, WeatherTests.csproj and LocationSearchTests.csproj. Admin has59 tests; `node --test admin/tests/*.test.mjs` discovers them. Schema4 rollback requires its matching previous state backup.
+
+Run `dotnet run --project controller/tests/LibraryRotationTests.csproj` for the 0.9.0 calendar/source policy. Manager 0.9.0 is the current packaged release.

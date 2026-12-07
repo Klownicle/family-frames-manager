@@ -80,3 +80,7 @@ Frame details include the chipset and board reported by Android 0.6.1 or later. 
 ## Today chronological playback
 
 Under Slideshow configuration, Photo order includes Today for frames running app0.8.0/build36 or later. Upgrade the app first; the option is disabled when a known older build is installed. Share Camera uploads, albums or direct photos as usual. Nothing is automatically shared. Today uses full capture date in the frame zone and preserves the main cache. See [Today setup and boundaries](today-playback.md).
+
+## Alternate Libraries
+
+Under Slideshow configuration, choose Off, Daily, Weekly or Monthly after installing app0.9.0/build37. The manager shows the active library and next boundary, and disables the interval choices for known older apps. Sharing remains separately configured; empty active libraries do not fall back to a different account. See [rotation and cache details](alternate-libraries.md).
