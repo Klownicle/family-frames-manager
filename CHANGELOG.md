@@ -1,5 +1,15 @@
 # Changelog
 
+## Android0.6.1/code34 / manager0.6.1 — 2026-12-07
+
+- Remove the world-map picker from the app and manager; retain location search and manual coordinates. Correct persistent update-notice help text.
+- Report hardware-derived chipset and board in on-frame Device information and administrator frame details; older clients remain compatible. The pilot identifies Rockchip RK3326.
+- Retry failed weather fetches after one minute, allow a bounded forced Check weather now, add a total ten-second fetch deadline and report useful provider error/retry details. Weather still hides on failure.
+
+- Give the disabled automatic-check interval an explicit grey fill, muted text/border, disabled cursor and an explanatory note, updating immediately with its checkbox.
+
+- Keep Check GitHub now independent of automatic scheduling and unsaved checkbox/interval edits. It uses the saved repository and fetches fresh metadata immediately; the automatic checkbox only enables/disables scheduled checking and its interval editor.
+
 ## Android0.6.0/code33 / manager0.6.0 — 2026-12-07
 
 - Mirror stable public GitHub APK releases into the controller’s offline catalog with bounded HTTPS downloads, metadata/SHA-256 verification, immutable version protection, status and manual/scheduled checks. No GitHub credentials reach a frame.

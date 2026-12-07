@@ -4,7 +4,7 @@ Read README.md and its linked guides before changing this repository. This is on
 repositories for a small family photo-frame pilot; start at
 https://github.com/klownicle/family-frame-setup for the complete dependency order.
 
-This snapshot was separated from monorepo commit `b30517a` on 2026-12-07. Core application
+This snapshot was separated from monorepo commit `93f0fa3` on 2026-12-07. Core application
 sources preserve that snapshot. Standalone build paths and generic deployment examples
 are maintained here. Do not infer that a historical test authorizes a new live operation.
 

@@ -1,7 +1,7 @@
 # Family Frames manager
 
 A self-hosted admin website **and controller API** for multiple independent photo frames backed
-by an existing Immich server. Current packaged release: **0.6.0**. React/Vite frontend,
+by an existing Immich server. Current packaged release: **0.6.1**. React/Vite frontend,
 ASP.NET Core/.NET 10 backend, separate Docker Compose project; no Immich database changes.
 
 Mom and Dad can share one read-only Immich source account with different assigned albums/photos.
@@ -24,3 +24,12 @@ Public access uses a configurable edge header plus separate per-frame/admin auth
 
 * [Weather, location search and clock](docs/weather-and-clock.md)
 * [GitHub APK mirroring, approval and persistent notices](docs/github-releases.md)
+
+
+## Screenshots
+
+Actual current admin interface with synthetic demonstration data. These are screenshots, not live family records; no personal photos, credentials or precise locations are included.
+
+![Frame dashboard with sample Mom and Dad frames](docs/images/admin-dashboard.jpg)
+
+![GitHub mirroring, approval and update management](docs/images/admin-releases.jpg)
