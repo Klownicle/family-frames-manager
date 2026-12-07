@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.8.0/code36 / manager 0.8.0 - 2026-12-07
+
+- Add Today photo order to on-frame Slideshow configuration and manager settings. Cycle through today's assigned photos in capture-time order, discover new uploads, then loop from the beginning.
+- Use the frame's timezone and full capture date, including year. Reset at local midnight, handle daylight-saving boundaries, and wait for photos on empty days instead of showing older dates.
+- Include Camera uploads only when explicitly shared to the frame. Keep hidden/source/cache-skip restrictions and reuse cached copies. Offline Today uses saved current-day photos without reshuffling the main cache.
+- Keep the displayed chronological cursor when invalidating a prefetched loop after new uploads. Recheck history and in-flight renders at midnight. Mark Today as requiring app 0.8.0 in the manager.
+
 ## Android 0.7.0/code35 / manager 0.7.0 - 2026-12-07
 
 - Select online playback from every eligible assigned photo, independently of the offline cache target. Reuse matching cached bytes before downloading an image.
