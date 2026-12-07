@@ -30,15 +30,17 @@ public sealed class SourceLibraries : IDisposable
         {
             int index = db.Sources.FindIndex(s => s.Id == Source.DefaultId);
             var source = db.Sources[index];
-            if (source.DefaultKeyFingerprint != fingerprint)
+            if (source.ApiKey is null && source.DefaultKeyFingerprint != fingerprint)
             {
                 db.Sources[index] = source with { DefaultKeyFingerprint = fingerprint, CollectionId = Guid.NewGuid().ToString(), Version = source.Version + 1, ApiKey = null };
                 for (int i = 0; i < db.Frames.Count; i++)
-                    if (db.Frames[i].SourceId == source.Id) db.Frames[i] = HiddenPolicy.Reset(db.Frames[i], db.Sources[index].CollectionId) with { ConfigVersion = db.Frames[i].ConfigVersion + 1 };
+                    if (FrameLibraries.Contains(db.Frames[i], source.Id)) db.Frames[i] = HiddenPolicy.Reset(db.Frames[i], FrameLibraries.Collection(db.Frames[i], db)) with { ConfigVersion = db.Frames[i].ConfigVersion + 1 };
             }
             return true;
         });
     }
+
+    public FrameLibraryLease AcquireFrame(Frame frame) => new(store, this, frame);
 
     public static string Key(string? key)
     {
@@ -61,7 +63,7 @@ public sealed class SourceLibraries : IDisposable
             PruneLocked(snapshot);
             var source = snapshot.Sources.FirstOrDefault(s => s.Id == id) ?? throw new ApiException(404, "Source account not found.");
             string cacheKey = source.Id + ":" + source.CollectionId;
-            if (!entries.TryGetValue(cacheKey, out var entry)) entries[cacheKey] = entry = new Entry(Create(source.Id == Source.DefaultId ? defaultKey : source.ApiKey ?? ""));
+            if (!entries.TryGetValue(cacheKey, out var entry)) entries[cacheKey] = entry = new Entry(Create(source.ApiKey ?? (source.Id == Source.DefaultId ? defaultKey : "")));
             entry.Readers++;
             return new Lease(source, entry.Library, () =>
             {

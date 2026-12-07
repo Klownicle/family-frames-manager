@@ -18,10 +18,10 @@ public sealed class StateStore
         Directory.CreateDirectory(ReleaseDirectory);
         if (File.Exists(path) && !OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         state = File.Exists(path) ? JsonSerializer.Deserialize<Database>(File.ReadAllBytes(path), Security.Json) ?? throw new InvalidDataException("Empty state database") : new();
-        if (state.SchemaVersion is not (1 or 2)) throw new InvalidDataException("Unsupported controller state schema");
-        if (state.SchemaVersion == 1) state = state with { SchemaVersion = 2 };
+        if (state.SchemaVersion is not (1 or 2 or 3)) throw new InvalidDataException("Unsupported controller state schema");
+        if (state.SchemaVersion < 3) state = state with { SchemaVersion = 3 };
         if (!state.Sources.Any(s => s.Id == Source.DefaultId)) state.Sources.Add(new Source { Id = Source.DefaultId });
-        if (state.Frames.Any(f => !state.Sources.Any(s => s.Id == f.SourceId))) throw new InvalidDataException("Frame references an unavailable source account");
+        if (state.Frames.Any(f => FrameLibraries.Selections(f).Any(selection => !state.Sources.Any(s => s.Id == selection.SourceId)))) throw new InvalidDataException("Frame references an unavailable source account");
     }
 
     public Database Snapshot() { lock (gate) return Clone(state); }

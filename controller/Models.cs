@@ -20,13 +20,15 @@ public sealed record FrameSettings
     public bool ShowDate { get; init; } = true;
     public bool ShowAlbum { get; init; } = true;
     public int MaxCachePhotos { get; init; } = 500;
+    public int OnThisDayBufferPhotos {get;init;} = 24;
+    public int OnThisDayWeightPercent {get;init;} = 50;
     public long CacheBudgetBytes { get; init; } = DefaultCacheBudgetBytes;
     public string Fit { get; init; } = "cover";
     public string Order { get; init; } = "shuffle";
 
     public void Validate()
     {
-        if (IntervalSeconds is < 5 or > 3600 || Brightness is < 0 or > 100 || Volume is < 0 or > 100 || MaxCachePhotos is < 1 or > 1000 || CacheBudgetBytes is < MinCacheBudgetBytes or > MaxCacheBudgetBytes)
+        if (IntervalSeconds is < 5 or > 3600 || Brightness is < 0 or > 100 || Volume is < 0 or > 100 || MaxCachePhotos is < 1 or > 1000 || OnThisDayBufferPhotos is <0 or >100 || OnThisDayWeightPercent is <0 or >100 || CacheBudgetBytes is < MinCacheBudgetBytes or > MaxCacheBudgetBytes)
             throw new ApiException(400, "A frame setting is outside its allowed range.");
         foreach (var time in new[] { SleepStart, SleepEnd })
             if (time is null || !Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")) throw new ApiException(400, "Sleep times must use HH:mm.");
@@ -52,12 +54,15 @@ public sealed record Heartbeat
     public long? PhotoStagingBytes { get; init; }
     public long? CacheBudgetBytes { get; init; }
     public string? CacheState { get; init; }
+    public DeviceInformation? Device { get; init; }
+    public CacheInventory? Inventory { get; init; }
     public string? Error { get; init; }
 
     public void Validate()
     {
         if (UptimeSeconds < 0 || VersionCode < 0 || CachedPhotos is < 0 or > 1000 || FreeBytes < 0 || AppVersion is null || AppVersion.Length > 80 || (Error?.Length ?? 0) > 300 || (CurrentPhotoId?.Length ?? 0) > 80)
             throw new ApiException(400, "Invalid heartbeat.");
+        Device?.Validate();Inventory?.Validate();
         // Optional fields preserve compatibility with existing devices. A complete
         // storage sample must describe one volume; never manufacture missing values.
         if (new[] { StorageTotalBytes, StorageAvailableBytes, PhotoBytes, PhotoStagingBytes, CacheBudgetBytes }.Any(value => value is < 0) ||
@@ -79,6 +84,8 @@ public sealed record Frame
     public string Id { get; init; } = Guid.NewGuid().ToString();
     public string Name { get; init; } = "Frame";
     public string SourceId { get; init; } = Source.DefaultId;
+    public LibrarySelection[]? Libraries { get; init; }
+    public string[] DisabledSourceIds { get; init; } = [];
     public string TokenHash { get; init; } = "";
     public string[] AlbumIds { get; init; } = [];
     public string[] PhotoIds { get; init; } = [];
@@ -101,7 +108,7 @@ public sealed record Frame
     public string? EnrollmentHash { get; init; }
     public DateTimeOffset? EnrollmentExpiresAt { get; init; }
     public long ConfigVersion { get; init; } = 1;
-    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Settings, ReleaseId, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
+    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, ReleaseId, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
 }
 public sealed record Source
 {
@@ -118,17 +125,18 @@ public sealed record Source
 public sealed record Release(string Id, int VersionCode, string VersionName, string Sha256, long SizeBytes, DateTimeOffset CreatedAt);
 public sealed record Database
 {
-    public int SchemaVersion { get; init; } = 2;
+    public int SchemaVersion { get; init; } = 3;
     // Private persisted hash only; never included in administrator/device DTOs.
     public AdministratorCredential? Administrator { get; set; }
     public List<Source> Sources { get; init; } = [];
     public List<Frame> Frames { get; init; } = [];
     public List<Release> Releases { get; init; } = [];
+    public ManagerPolicy Policy {get;set;} = new();
 }
 public sealed record Album(string Id, string Name, int AssetCount, string? ThumbnailAssetId);
 public sealed record Photo(string Id, string? AlbumName, DateTimeOffset? TakenAt, string? Description,
     [property: JsonIgnore] DateTimeOffset? AddedAt = null, string? MediaRevision = null,
-    [property: JsonIgnore] bool? IsEdited = null);
+    [property: JsonIgnore] bool? IsEdited = null, string? SourceId = null, string? SourceName = null, [property: JsonIgnore] string? OriginalId = null);
 // Anonymous geometry only. No face/person identifiers, names or raw upstream objects.
 public sealed record FocusRegion(double Left, double Top, double Right, double Bottom, double ImageAspectRatio);
 public sealed record Media(byte[] Bytes, string ContentType);
@@ -138,7 +146,10 @@ public sealed record EnrollRequest(string Code);
 public sealed record HiddenRequest(string CollectionId, string PhotoId, bool? Hidden);
 public sealed record CacheReplaceRequest(string CollectionId, string PhotoId);
 public sealed record PlaybackOrderRequest(string Order);
+public sealed record DayBufferRequest(int Photos);
+public sealed record DayMixRequest(int WeightPercent);
 public sealed record TimezoneRequest(string Timezone);
+public sealed record LibraryPreferenceRequest(string SourceId, bool Enabled);
 public sealed record AdministratorCredential(string TokenHash, long Generation, DateTimeOffset ChangedAt);
 public sealed record ReplaceAdministratorKey(string? CurrentToken, string? NewToken);
 public sealed class ApiException(int status, string message) : Exception(message) { public int Status { get; } = status; }

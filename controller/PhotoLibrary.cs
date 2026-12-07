@@ -14,6 +14,7 @@ public interface IPhotoLibrary
     Task<Photo[]> AlbumPhotos(string id, CancellationToken ct);
     Task<Photo?> Photo(string id, CancellationToken ct, bool fresh = false);
     Task<Media> Preview(string id, CancellationToken ct);
+    Task<Photo[]> ManagedPhotos(CancellationToken ct) => Task.FromResult(Array.Empty<Photo>());
     Task<FocusRegion?> Focus(Photo photo, CancellationToken ct) => Task.FromResult<FocusRegion?>(null);
     async Task<Media> Preview(string id, CancellationToken ct, string? mediaRevision)
     {
@@ -33,6 +34,7 @@ public sealed class ImmichLibrary : IPhotoLibrary, IDisposable
     private readonly Dictionary<string, string> headers;
     private readonly ConcurrentDictionary<string, (DateTimeOffset Until, Photo[] Photos)> albums = new();
     private readonly object albumCacheGate = new();
+    private readonly ConcurrentDictionary<string,(DateTimeOffset Until,string? Name)> membershipNames=new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset Until, Photo? Photo)> photos = new();
     public bool Configured => endpoint is not null && key.Length > 0;
     public string Mode => "immich";
@@ -96,12 +98,51 @@ public sealed class ImmichLibrary : IPhotoLibrary, IDisposable
         }
         return result;
     }
+    // Managed upload originals on this installation are separate from read-only external archives.
+    // Query via the source user's API; never read the host filesystem or accept arbitrary client paths.
+    public async Task<Photo[]> ManagedPhotos(CancellationToken ct)
+    {
+        const string cacheKey="managed-uploads";
+        if(albums.TryGetValue(cacheKey,out var cached)&&cached.Until>DateTimeOffset.UtcNow)return cached.Photos;
+        var selected=new Dictionary<string,Photo>();string? cursor=null;var seen=new HashSet<string>();
+        for(int page=0;;page++)
+        {
+            if(page>=100)throw new ApiException(502,"Managed uploads exceed the100,000 photo enumeration budget.");
+            var filter=new {type=new {eq="IMAGE"},isOffline=new {eq=false},visibility=new {notIn=new[]{"hidden","locked"}},or=new[]{new {originalPath=new {startsWith="/data/library/"}},new {originalPath=new {startsWith="/data/upload/"}}}};
+            var body=new Dictionary<string,object>{{"filter",filter},{"size",1000},{"withExif",true}};if(cursor is not null)body["cursor"]=cursor;
+            using var doc=await Json("search/metadata",ct,body:body);
+            if(!doc!.RootElement.TryGetProperty("assets",out var assets)||!assets.TryGetProperty("items",out var items)||items.ValueKind!=JsonValueKind.Array||!assets.TryGetProperty("nextCursor",out var next))throw new ApiException(502,"Immich managed-upload search response is unsupported.");
+            foreach(var item in items.EnumerateArray()){var photo=Map(item,"Camera uploads");if(photo is not null)selected.TryAdd(photo.Id,photo);}
+            if(next.ValueKind==JsonValueKind.Null)break;
+            if(next.ValueKind!=JsonValueKind.String||string.IsNullOrEmpty(cursor=next.GetString())||cursor.Length>4096||!seen.Add(cursor))throw new ApiException(502,"Immich returned an invalid managed-upload cursor.");
+        }
+        var result=selected.Values.ToArray();albums[cacheKey]=(DateTimeOffset.UtcNow.AddSeconds(25),result);return result;
+    }
     public async Task<Photo?> Photo(string id, CancellationToken ct, bool fresh = false)
     {
         id = Security.Id(id);
         if (!fresh && photos.TryGetValue(id, out var cached) && cached.Until > DateTimeOffset.UtcNow) return cached.Photo;
         using var doc = await Json("assets/" + id, ct, true);
         var result = doc is null ? null : Map(doc.RootElement, null);
+        if(result is not null)
+        {
+            if(!membershipNames.TryGetValue(id,out var membership)||membership.Until<=DateTimeOffset.UtcNow)
+            {
+                try
+                {
+                    using var listed=await Json("albums?assetId="+id,ct);
+                    string? name=listed!.RootElement.ValueKind==JsonValueKind.Array?listed.RootElement.EnumerateArray().Select(a=>Text(a,"albumName")).Where(n=>!string.IsNullOrWhiteSpace(n)).Order(StringComparer.Ordinal).FirstOrDefault():null;
+                    membership=(DateTimeOffset.UtcNow.AddMinutes(5),name is null?null:name[..Math.Min(200,name.Length)]);
+                }
+                catch(Exception failure)when(failure is ApiException or HttpRequestException || failure is TaskCanceledException && !ct.IsCancellationRequested)
+                {
+                    // Optional labels never prevent delivery. Retry failed lookups after a short backoff.
+                    membership=(DateTimeOffset.UtcNow.AddSeconds(25),null);
+                }
+                if(membershipNames.Count>=5000)membershipNames.TryRemove(membershipNames.MinBy(p=>p.Value.Until).Key,out _);membershipNames[id]=membership;
+            }
+            if(membership.Name is not null)result=result with {AlbumName=membership.Name};
+        }
         if (photos.Count > 5000) photos.Clear();
         photos[id] = (DateTimeOffset.UtcNow.AddSeconds(25), result);
         return result;

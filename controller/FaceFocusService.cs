@@ -60,7 +60,7 @@ public sealed class FaceFocusService(StateStore store, SourceLibraries sources, 
     private bool Current(Work work)
     {
         var db = store.Snapshot();
-        return db.Frames.Any(frame => frame.Id == work.FrameId && frame.SourceId == work.Key.SourceId && frame.ConfigVersion == work.ConfigVersion) &&
+        return db.Frames.Any(frame => frame.Id == work.FrameId && FrameLibraries.Contains(frame, work.Key.SourceId) && !frame.DisabledSourceIds.Contains(work.Key.SourceId) && frame.ConfigVersion == work.ConfigVersion) &&
             db.Sources.Any(source => source.Id == work.Key.SourceId && source.CollectionId == work.Key.CollectionId);
     }
     private bool Denied(FocusKey key)

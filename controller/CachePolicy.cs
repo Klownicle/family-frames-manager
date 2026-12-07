@@ -56,13 +56,24 @@ public static class CachePolicy
         private readonly Dictionary<string, Candidate> candidates;
         internal AssignmentSnapshot(Dictionary<string, Candidate> candidates) { this.candidates = candidates; }
         public Photo? Find(string id) => candidates.TryGetValue(id, out var candidate) ? candidate.Photo : null;
-        public Photo[] Select(Frame frame, string? collectionId, DateTimeOffset? now = null)
+        public Photo[] TodayBuffer(Frame frame,string collectionId,Photo[] main,DateTimeOffset? now=null)
+        {
+            if(frame.Settings.Order!="on-this-day"||frame.Settings.OnThisDayBufferPhotos==0||frame.Settings.OnThisDayWeightPercent==0)return [];
+            var instant=now??DateTimeOffset.UtcNow;var today=TimeZoneInfo.ConvertTime(instant,TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone));
+            var hidden=HiddenPolicy.Entries(frame,collectionId);var skipped=frame.CacheSkipCollectionId==collectionId?frame.CacheSkippedPhotos.ToHashSet():[];var retained=main.Select(p=>p.Id).ToHashSet();
+            var matching=candidates.Values.Select(c=>c.Photo).Where(p=>p.TakenAt is DateTimeOffset taken&&taken.Month==today.Month&&taken.Day==today.Day&&!hidden.ContainsKey(p.Id)&&!skipped.Contains(p.Id)&&!retained.Contains(p.Id))
+                .OrderBy(p=>Security.Hash((frame.CacheSelectionSeed??"")+collectionId+p.Id),StringComparer.Ordinal).ToArray();
+            if(matching.Length==0)return [];
+            int start=(int)((instant.ToUnixTimeSeconds()/300*frame.Settings.OnThisDayBufferPhotos)%matching.Length);
+            return Enumerable.Range(0,Math.Min(frame.Settings.OnThisDayBufferPhotos,matching.Length)).Select(i=>matching[(start+i)%matching.Length]).ToArray();
+        }
+        public Photo[] Select(Frame frame, string? collectionId, DateTimeOffset? now = null, bool legacyDaySelection = false)
         {
             var hidden = HiddenPolicy.Entries(frame, collectionId);
             var skipped = frame.CacheSkipCollectionId == collectionId ? frame.CacheSkippedPhotos.ToHashSet(StringComparer.Ordinal) : [];
             string seed = string.IsNullOrEmpty(frame.CacheSelectionSeed) ? "legacy:" + frame.Id : frame.CacheSelectionSeed;
             var pool = candidates.Values.Where(candidate => !hidden.ContainsKey(candidate.Photo.Id) && !skipped.Contains(candidate.Photo.Id)).ToArray();
-            if (frame.Settings.Order == "on-this-day")
+            if (legacyDaySelection && frame.Settings.Order == "on-this-day")
             {
                 var today = TimeZoneInfo.ConvertTime(now ?? DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone));
                 var matching = pool.Where(candidate => candidate.Photo.TakenAt is DateTimeOffset taken && taken.Month == today.Month && taken.Day == today.Day).ToArray();

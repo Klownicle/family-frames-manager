@@ -13,10 +13,7 @@ uses an external Immich endpoint. It is separate from the inbound frame edge-hea
 State stores hashes of frame tokens/enrollment codes. Additional source API keys are recoverable
 by the service and stored privately with restrictive Unix state-file permissions.
 
-Schema1 migrates to schema2. Back up first; a schema1 binary requires its matching older backup.
-A source API-key replacement rotates its collection identifier, including a changed default
-environment key detected at startup. Changing a frame's source clears previous photo choices
-unless valid new assignments are supplied together. Never downgrade state blindly.
+Schema3 migrates schemas1/2. Back up state and APK files first; older binaries require their matching older state backup. Attach multiple sources per frame; retained sources preserve choices and removed sources lose only their assignments. Explicitly saved default-source keys override bootstrap environment keys across restart. Read the multiple-library guide before migration or rollback.
 
 Lost admin key recovery is a host-owner operation: stop only this controller, privately back up
 state and .env, set a new bootstrap key, and remove only the top-level `administrator` override
