@@ -10,7 +10,8 @@ Check(handler.Requests==1&&handler.LastUrl!.Host=="api.open-meteo.com"&&!handler
 await Task.WhenAll(Enumerable.Range(0,12).Select(_=>service.Get(settings,default)));Check(handler.Requests==1,"Concurrent refreshes share cache");
 now=now.AddMinutes(16);handler.Fail=true;var failed=await service.Get(settings,default);Check(failed.Reading==null&&failed.Stale,"Provider failure hides previously cached data");
 await service.Get(settings,default);Check(handler.Requests==2,"Failure retries are bounded");
-now=now.AddMinutes(6);handler.Fail=false;var recovered=await service.Get(settings,default);Check(recovered.Reading!=null&&!recovered.Stale&&handler.Requests==3,"Recovery returns new weather");
+Check(failed.RetryAfterSeconds<=60&&failed.Error!.Contains("503"),"Provider failure has bounded one-minute retry and useful HTTP status");now=now.AddSeconds(11);handler.Fail=false;var manual=await service.Get(settings,default,true);Check(manual.Reading!=null&&handler.Requests==3,"Explicit Check weather now fetches fresh data after a failure without waiting five minutes");
+now=now.AddMinutes(6);handler.Fail=false;var recovered=await service.Get(settings,default);Check(recovered.Reading!=null&&!recovered.Stale&&handler.Requests==3,"Successful manual recovery remains cached");
 var other=await service.Get(settings with{WeatherLongitude=1},default);Check(other.LocationKey!="0.0000,0.0000"&&handler.Requests==4,"Locations are isolated");
 Reject(new(){WeatherLatitude=91});Reject(new(){WeatherLongitude=-181});Reject(new(){ShowWeather=true});Reject(new(){WeatherUnits="kelvin"});Reject(new(){ClockFormat="arbitrary-format"});Reject(new(){ClockTextSize=49});Reject(new(){WeatherTextSize=13});Reject(new(){WeatherLocationName="bad\nname"});
 Reject(new(){ClockPosition="center"});Reject(new(){WeatherPosition="top"});Check(new FrameSettings().ClockPosition=="left"&&new FrameSettings().WeatherPosition=="right","Default sides are clock left, weather right");
