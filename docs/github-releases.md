@@ -1,6 +1,6 @@
 # GitHub release mirroring and owner approval
 
-The manager0.6.0 controller and administrator UI can mirror public GitHub releases into
+The manager0.6.1 controller and administrator UI can mirror public GitHub releases into
 its private persistent APK catalog. Frames continue to use their existing authenticated
 controller update/download endpoints; they never require GitHub access or a GitHub token.
 An Android0.5.1/code32 bootstrap adds persistent notices. Android0.6.0/code33 additionally
@@ -10,8 +10,9 @@ moves Check server certificate from About & controls to Connection for the appro
 
 In Releases, save a public `owner/repository`, optionally enable automatic checking and
 choose an interval of15–1440 minutes (default60). The interval controls scheduled checks
-only. Check GitHub now works with automatic checks Off; save edited source settings first.
-Manual/background checks share one worker, are limited to once per minute and never block
+only. Check GitHub now stays available with automatic checks Off or unsaved schedule edits.
+It uses the saved repository; save a different repository address before querying that source.
+Manual/background checks share one worker; manual checks fetch fresh metadata immediately and never block
 device update/download requests. Status shows last attempt, success and a bounded error.
 
 Publish a normal stable GitHub Release with exactly one `release-manifest.json` and the

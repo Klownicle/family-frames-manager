@@ -1,6 +1,6 @@
 # Slideshow configuration, geography and on-screen clock
 
-Android0.5.0 / manager0.5.1 add the following optional presentation settings. The launcher is unchanged.
+Android 0.6.1 / manager 0.6.1 provide the following optional presentation settings. The launcher is unchanged.
 
 ## Settings organization
 
@@ -13,11 +13,11 @@ the attached-library list scrolls within its allotted area.
 
 Choose Geographic → Search location. Type a city, town or postal code and tap Search.
 Select a matching place to save its latitude, longitude and name together; the name appears
-in the weather widget and remains editable through the map dialog. In the manager, search
+in the weather widget and remains editable through Enter coordinates. In the manager, search
 and select a match, then Save settings. Search alone never changes the saved place.
 
-Alternatively, choose the bundled world map to drop a pin, use zoom/pan for precision,
-or enter latitude/longitude. Add an optional location label and Save location.
+Alternatively, choose Enter coordinates and enter latitude/longitude manually.
+Add an optional location label and Save location.
 Then enable Show weather on screen. No location is inferred automatically, and the new
 overlay is initially off. GPS and photograph EXIF coordinates are not read.
 
@@ -26,20 +26,20 @@ forecast high/low where available. Feels like, humidity and wind are optional an
 uses mph; Celsius uses km/h. Weather text size is 14–40, configurable from frame and manager.
 
 The frame calls only its authenticated controller weather endpoint. The controller calls
-Open-Meteo's fixed HTTPS forecast endpoint using the saved pin, without any Immich key,
+Open-Meteo's fixed HTTPS forecast endpoint using the saved coordinates, without any Immich key,
 frame token or proxy header. Coordinates are rounded to four decimal places for the shared
 cache. Daily high/low use the location's local day, independently of the frame clock timezone.
-See ../THIRD_PARTY_NOTICES.md for Open-Meteo data attribution and Natural Earth map provenance.
+See ../THIRD_PARTY_NOTICES.md for data attribution and historical map-source provenance.
 
-Successful forecasts are shared/cached for 15 minutes. Failed refreshes retry after five
-minutes; the frame checks its controller roughly once a minute and on reconnect. Upstream
+Successful forecasts are shared/cached for 15 minutes. Failed refreshes retry after one
+minute; the frame checks its controller roughly once a minute and on reconnect. Upstream
 requests are bounded to three concurrent requests, 100 per minute and 9,000 per rolling day
 per controller process. The cache has at most128 locations. The free provider is for personal,
 non-commercial use; check provider terms before commercial distribution or a larger deployment.
 
 **Failure behavior:** no weather is shown after a failed refresh, unavailable response,
 location mismatch or detected network loss. Old weather is not substituted. Geographic
-settings shows the error and offers Check weather now; the manager receives a separate
+settings shows the error and offers Check weather now (a forced refresh, limited to one per10seconds per location); the manager receives a separate
 weather-error status at heartbeat. Weather polling does not block cached photo playback.
 An upstream outage can be discovered only at the next refresh; weather is not a live stream.
 
@@ -82,8 +82,12 @@ Authenticated frame and administrator endpoints proxy explicit searches to Open-
 fixed HTTPS geocoding service. The entered query is shared with that provider; no Immich key,
 frame credential or proxy header is forwarded. Results include a place/county/region/country label with a postal code when available,
 latitude and longitude; selecting one does not change the frame timezone. Search requires
-network/controller access; the map and coordinate editor remain available offline. Empty
+network/controller access; manual coordinate entry remains available offline. Empty
 results and errors are shown without changing the saved place. Searches are limited to eight
 results, a64-entry15-minute cache,20 upstream requests/minute and1,000/day per process.
 Responses are limited to64KiB with a7-second upstream deadline. Edited/cancelled searches
 ignore stale results. Typing alone sends no request. Location data: GeoNames via Open-Meteo.
+
+## Location entry in 0.6.1
+
+The world-map picker has been removed from both interfaces. Existing saved names and coordinates are preserved; no reconfiguration is required.

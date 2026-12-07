@@ -1,23 +1,26 @@
-# Validation and limits — December7,2026
+# Validation and limits — December 7, 2026
 
-Latest artifacts: Android0.6.0/code33, manager0.6.0. Launcher0.5.0/code5 is unchanged.
-Tests concern one rooted Android8.1 pilot, not broad device compatibility or fleet endurance.
+Latest artifacts: Android 0.6.1/code 34 and manager 0.6.1. Launcher 0.5.0/code 5 is unchanged.
+The pilot is one rooted Android 8.1 frame; this is not a broad compatibility or endurance claim.
 
-- Native host suites passed, including20 persistent-notice checks and22 weather/clock checks.
-- GitHub mirror/approval policy passed26 checks; weather/search/shared-setting checks passed23/24/14.
-- Isolated HTTP integration passed25 groups including approval authentication and device offers.
-- Admin59 tests and production build passed. An actual synthetic browser selected a location
-  and saved name/coordinates together; a no-match search preserved the saved place.
-- Physical0.5.0/code31 showed a selected place label and narrower weather above the wider clock.
-  Independent placement, control avoidance and widget persistence were previously observed.
-- All500 main cached photos were retained at the completed visual checkpoint. New0.6.0
-  approval/persistent-banner device results will be recorded in the release notes as completed.
-- Separate manager upgrades preserved private environment, frame settings/assignments and
-  six original Immich/proxy container identities. Existing Immich services were not modified.
-- Public artifact manifests identify the exact original signer and core source/resource hashes.
+- Published 0.6.0/code 33 was downloaded anonymously from GitHub, imported pending approval,
+  and verified byte-for-byte against the signed APK. Owner approval enabled its device offer.
+- On the physical frame the update banner remained visible for over 70 seconds while photos
+  advanced. Do Not Update dismissed it without installing. After an owner-initiated restart,
+  the latest offer appeared again. The owner installed 0.6.0 and confirmed the certificate
+  button moved to Connection. Android installation still requires device approval.
+- New code 34 compiles/signs with the unchanged original signer. Its chipset/board report and
+  forced weather refresh require installation before claiming a new physical UI observation.
+- GitHub release policy: 27 checks; weather: 25; controller policy: 60. Admin: 59 tests and
+  production build passed. Earlier isolated HTTP integration passed 25 groups.
+- An upstream weather failure recovered on code 33; the controller produced a fresh forecast
+  and device weatherError cleared. The 500-photo main cache remained intact.
+- Manager deployment preserved private environment, assignments/settings/releases and six
+  original Immich/proxy container identities. Existing Immich services were not modified.
+- Release manifests identify the original APK signer and exact core source/resource hashes.
 
-Unverified: complete firmware restoration/recovery-menu navigation, RESET behavior, powered OTG,
-long power-off RTC retention, hard power-cut durability, flash/low-space endurance and fleet scale.
-Sleep remains app black/dim; hardware backlight-off with touch/scheduled wake needs verification.
-App-window remote support cannot show separate Android/system/permission windows. Installation
-requires device approval. No firmware, private runtime state, diagnostics or photos are published.
+Unverified: complete firmware restoration/recovery-menu navigation, RESET behavior, powered
+OTG, long power-off RTC retention, hard power-cut durability, flash/low-space endurance and
+fleet scale. Sleep remains app black/dim. Hardware backlight-off with reliable touch/scheduled
+wake has not been proven. App-window remote support cannot show separate Android/system/
+permission windows. No firmware, private runtime state, diagnostics or photos are published.

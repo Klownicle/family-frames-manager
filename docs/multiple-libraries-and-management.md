@@ -160,8 +160,8 @@ density and physical RAM. Reports appear only after the updated app has sent a h
 
 ## Deployment and rollback
 
-State schema3 migrates schemas1/2 while retaining legacy frame records and assignments.
-Back up state and the APK directory together before upgrading. Old binaries reject schema3;
+State schema4 migrates schemas1/2/3 while retaining legacy frame records and assignments.
+Back up state and the APK directory together before upgrading. Older binaries reject schema4;
 rollback requires restoring the matching pre-upgrade state snapshot and previous image,
 not starting an old image against migrated data. Schema migration is confined to the
 independent Family Frames data volume. The launcher is unchanged by this update.

@@ -26,7 +26,7 @@ Do not point tests at the production controller or use real credentials. The int
 starts its own isolated fake Immich/controller and writes private transient receipts under local/.
 
 `npm ci` uses the committed lockfile; do not replace it with an unpinned install when reproducing
-the snapshot. The manager version0.6.0 is this packaged product release; it is distinct from
+the snapshot. The manager version0.6.1 is this packaged product release; it is distinct from
 the backend assembly's default version and the Android app's version. Update Docker image tags,
 VERSION and release metadata together for future manager versions.
 

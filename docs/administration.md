@@ -3,7 +3,7 @@
 ## Access and enrollment
 
 Use the trusted-LAN site and administrator access key. It stays in browser memory, so refresh
-or sign-out requires re-entry. Change access key requires the current key plus a new32–512
+or sign-out requires re-entry. Change access key requires the current key plus a new32Ã¢â‚¬â€œ512
 printable ASCII character key without spaces. Save the new key privately first. The server
 persists its hash/generation atomically; future old-key requests fail and restart does not revive
 the environment bootstrap. An already-authorized in-flight request may finish.
@@ -21,20 +21,20 @@ Failure keeps the old key; a saved default key overrides the environment bootstr
 There is no requirement for a new Immich account per frame. Up to100 sources and100 frames exist.
 
 Attach multiple libraries to one frame. Albums appear with their source label. Retained sources
-keep assignments; removing a source removes only that source’s choices. The app can locally turn
+keep assignments; removing a source removes only that sourceÃ¢â‚¬â„¢s choices. The app can locally turn
 an attached source off. Selection/media/cache/hidden state is qualified by source, including colliding IDs.
 
 Choose whole albums or individual photos. A checked album includes all current/future members;
 its individual checkboxes are inherited. Camera uploads is separately selectable and never shared
 automatically; browse it to choose individual managed photos or select the whole collection.
-This installation queries /data/library/ and /data/upload/ paths through Immich’s read-only API.
+This installation queries /data/library/ and /data/upload/ paths through ImmichÃ¢â‚¬â„¢s read-only API.
 It does not read Windows drives. Other installations must adapt these prefixes to their mounts.
 Only IMAGE assets are used. Enumeration is bounded to100,000 managed photos and25,000 per album.
 Unsupported pagination fails explicitly. Draft choices survive internal navigation, not browser refresh.
 
 Assignment budgets default to200 whole albums and1,000 direct photos across attached accounts.
 Releases lets an administrator adjust them up to5,000/20,000. They bound request/enumeration work
-independently of the device cache target (default500, range1–1,000). Raise cautiously.
+independently of the device cache target (default500, range1Ã¢â‚¬â€œ1,000). Raise cautiously.
 
 ## Settings and status
 
@@ -59,7 +59,7 @@ subject to25-second metadata caching. Offline devices cannot receive immediate e
 
 ## Remote support
 
-Start a session on the frame’s Remote support tab, then ask the owner to approve on the physical
+Start a session on the frameÃ¢â‚¬â„¢s Remote support tab, then ask the owner to approve on the physical
 device. Capture a screenshot and click it to send a bounded tap. The previous screenshot remains
 until a replacement loads; stale/pending captures cannot be tapped. Controls remain visible during
 approved support. This controls Family Frame only, excluding connection/permission/support settings.
@@ -70,3 +70,9 @@ and20-second screenshot freshness bound the RAM-only support state.
 ## Releases
 
 See [GitHub source, approval, pins and offline copies](github-releases.md). Imported/uploaded APKs need owner approval. Followers receive the newest approved build; a specific approved version can be pinned. Latest approved and assigned copies survive retention. Administrator downloads remain available. See weather-and-clock.md for shared overlay settings.
+
+
+
+## Chipset and board
+
+Frame details include the chipset and board reported by Android 0.6.1 or later. Older clients show Not reported until upgraded. The pilot is Rockchip RK3326, RK30 / rk3326 S101 LCD101.
