@@ -211,6 +211,22 @@ def main():
         request("PATCH", "/api/admin/frames/" + mid, {"settings": {"timezone": "not/a/zone"}}, token, expected=400)
         request("PATCH", "/api/admin/frames/" + mid, {"settings": {"intervalSeconds": 5, "sleepStart": "00:00", "sleepEnd": "00:00"}}, token)
         checks.append("independent album/photo assignments; cross-frame media denied; raster PNG; video and invalid settings rejected")
+        online = request("GET", "/api/frame/manifest?protocol=3", bearer=mt)
+        assert online["protocolVersion"] == 3 and online["playback"]["total"] == 1
+        cursor = {"collectionId": online["collectionId"], "scope": online["playback"]["scope"], "seed": "a" * 32}
+        selection = request("POST", "/api/frame/playback", cursor, mt)
+        assert selection["photo"]["id"] == PHOTO1
+        request("GET", selection["photo"]["imageUrl"], bearer=mt, raw=True)
+        request("GET", selection["photo"]["imageUrl"], bearer=dt, expected=409)
+        request("POST", "/api/frame/playback", cursor, token, expected=401)
+        request("POST", "/api/frame/playback", cursor, mt, edge_value=None, expected=403)
+        request("POST", "/api/frame/playback", dict(cursor, scope="stale"), mt, expected=409)
+        request("GET", selection["photo"]["imageUrl"].replace(PHOTO1, PHOTO2), bearer=mt, expected=404)
+        exhausted = request("POST", "/api/frame/playback", dict(cursor, after=PHOTO1), mt)
+        assert exhausted["exhausted"] is True and exhausted["photo"] is None
+        retained = request("GET", "/api/frame/manifest?protocol=3&online=" + PHOTO1, bearer=mt)
+        assert retained["playback"]["checkedIds"] == [PHOTO1] and retained["playback"]["retained"][0]["id"] == PHOTO1
+        checks.append("online playback requires device and edge credentials, validates collection/scope, authorizes only assigned media and supports bounded retained-file revalidation")
         fixture_manifest, fixture_photo = wait_focus(mt, 0.25)
         assert len(fixture_photo["mediaRevision"]) == 64 and "&mediaRevision=" in fixture_photo["imageUrl"]
         request("GET", fixture_photo["imageUrl"].replace(fixture_photo["mediaRevision"], "a" * 64), bearer=mt, expected=409)
@@ -220,6 +236,18 @@ def main():
         hidden_frame = request("POST", "/api/admin/frames", {"name": "Hidden-photo fixture"}, token, expected=201)
         hid, ht = hidden_frame["frame"]["id"], hidden_frame["token"]
         request("PATCH", "/api/admin/frames/" + hid, {"photoIds": [PHOTO1, PHOTO2], "settings": {"maxCachePhotos": 1}}, token)
+        full = request("GET", "/api/frame/manifest?protocol=3", bearer=ht)
+        assert len(full["photos"]) == 1 and full["playback"]["total"] == 2
+        deck = {"collectionId": full["collectionId"], "scope": full["playback"]["scope"], "seed": "b" * 32}
+        played = []
+        for _ in range(2):
+            page = request("POST", "/api/frame/playback", deck, ht)
+            played.append(page["photo"]["id"])
+            request("GET", page["photo"]["imageUrl"], bearer=ht, raw=True)
+            deck["after"] = page["photo"]["id"]
+        assert set(played) == {PHOTO1, PHOTO2}
+        assert request("POST", "/api/frame/playback", deck, ht)["exhausted"] is True
+        checks.append("full online deck and authenticated media include both assigned photos although offline cache target is one, without repeats")
         hm = request("GET", "/api/frame/manifest", bearer=ht)
         hc, first_photo = hm["collectionId"], hm["photos"][0]
         first_id = first_photo["id"]
