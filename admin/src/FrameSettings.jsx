@@ -5,8 +5,8 @@ import { GeographicSettings, ClockSettings } from './GeographicSettings.jsx';
 import { StorageSummary } from './StorageSummary.jsx';
 import { DEFAULT_CACHE_BUDGET, GIB, parseBudgetGiB, isCacheBudget } from './storage.js';
 
-export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
-  const initial = { ...OVERLAY_DEFAULTS,...defaults, ...frame.settings };
+export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources = [] }) {
+  const initial = { alternateLibraries: 'off',...OVERLAY_DEFAULTS,...defaults, ...frame.settings };
   const [name, setName] = useState(frame.name);
   const [settings, setSettings] = useState(initial);
   const [budgetGiB, setBudgetGiB] = useState(String((isCacheBudget(initial.cacheBudgetBytes) ? initial.cacheBudgetBytes : DEFAULT_CACHE_BUDGET) / GIB));
@@ -18,7 +18,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
   const change = (key, value) => { mark(key);setSettings(previous => ({ ...previous, [key]: value })); };
   const serverSignature=JSON.stringify(frame.settings);
   useEffect(()=>{
-    setSettings(previous=>mergeSettings({...OVERLAY_DEFAULTS,...defaults,...frame.settings},previous,dirty.current.keys()));
+    setSettings(previous=>mergeSettings({alternateLibraries:'off',...OVERLAY_DEFAULTS,...defaults,...frame.settings},previous,dirty.current.keys()));
     if(!dirty.current.has('@name'))setName(frame.name);
     if(!dirty.current.has('cacheBudgetBytes'))setBudgetGiB(String((frame.settings.cacheBudgetBytes??DEFAULT_CACHE_BUDGET)/GIB));
   },[serverSignature,frame.name]);
@@ -41,6 +41,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
       <label>Frame name<input value={name} maxLength={80} required onChange={event => { mark('@name');setName(event.target.value); }}/></label>
       <label>Seconds per photo<input type="number" min="5" max="3600" required value={settings.intervalSeconds} onChange={event => change('intervalSeconds', Number(event.target.value))}/></label>
       <label>Photo order<select value={settings.order} onChange={event => change('order', event.target.value)}><option value="shuffle">Shuffle</option><option value="chronological">Chronological</option><option value="on-this-day">Photos On This Day (Mixed)</option><option value="today" disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 36}>Today</option></select><small>Today loops through photos captured on the current date, earliest first, in the frame's time zone. Share Camera uploads to include new phone photos. Requires Family Frame 0.8.0 or later.</small></label>
+      <label>Alternate Libraries<select value={settings.alternateLibraries??'off'} onChange={event=>change('alternateLibraries',event.target.value)}><option value="off">Off - mix libraries</option>{[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']].map(([value,label])=><option key={value} value={value} disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 37}>{label}</option>)}</select><small>Play one enabled library per calendar period in the frame's time zone. Daily changes at midnight, Weekly on Monday, Monthly on the first. Requires app 0.9.0 or later.</small>{settings.alternateLibraries!=='off' && settings.alternateLibraries===frame.settings.alternateLibraries && frame.rotation && <small>Active library: {sources.find(source=>source.id===frame.rotation.activeSourceId)?.name || 'No enabled library with shared photos'}{frame.rotation.nextChangeAt ? ` - next change ${new Date(frame.rotation.nextChangeAt).toLocaleString(undefined,{timeZone:settings.timezone})}` : ''}</small>}</label>
       <label>On This Day target share (%)<input type="number" min="0" max="100" required value={settings.onThisDayWeightPercent??50} onChange={event=>change('onThisDayWeightPercent',Number(event.target.value))}/><small>Small matching sets are reduced to10% per available matching photo, up to this target. Other cached photos provide variety.</small></label>
       <label>On This Day online prefetch<input type="number" min="0" max="100" required value={settings.onThisDayBufferPhotos??24} onChange={event=>change('onThisDayBufferPhotos',Number(event.target.value))}/><small>Extra downloaded photos at once;0 uses cached matches only. Shares the byte budget and preserves the main random cache.</small></label>
       <label>Photo fit<select value={settings.fit} onChange={event => change('fit', event.target.value)}><option value="contain">Show the whole photo</option><option value="cover">Fill the screen (may crop)</option></select></label>
