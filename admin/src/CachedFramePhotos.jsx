@@ -12,5 +12,5 @@ export function CachedFramePhotos({frame,api,Notice}){
 }
 export function DeviceDetails({info}){
   if(!info)return <p className="fine-print">Hardware details will appear after the updated app reports them.</p>;
-  return <><h3>Device information</h3><dl className="status-grid">{[['Manufacturer',info.manufacturer],['Model',info.model],['Android',`${info.androidVersion} (API ${info.apiLevel})`],['Firmware',info.firmware],['Architecture',info.architecture],['Display',`${info.screenWidth} × ${info.screenHeight}, ${info.densityDpi} dpi`],['Physical memory',`${(info.memoryTotalBytes/1024**3).toFixed(2)} GiB`]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not reported'}</dd></div>)}</dl></>;
+  return <><h3>Device information</h3><dl className="status-grid">{[['Manufacturer',info.manufacturer],['Model',info.model],['Chipset',info.chipset],['Board',info.board],['Android',`${info.androidVersion} (API ${info.apiLevel})`],['Firmware',info.firmware],['Architecture',info.architecture],['Display',`${info.screenWidth} × ${info.screenHeight}, ${info.densityDpi} dpi`],['Physical memory',`${(info.memoryTotalBytes/1024**3).toFixed(2)} GiB`]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not reported'}</dd></div>)}</dl></>;
 }
