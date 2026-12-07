@@ -24,3 +24,7 @@ OTG, long power-off RTC retention, hard power-cut durability, flash/low-space en
 fleet scale. Sleep remains app black/dim. Hardware backlight-off with reliable touch/scheduled
 wake has not been proven. App-window remote support cannot show separate Android/system/
 permission windows. No firmware, private runtime state, diagnostics or photos are published.
+
+## Online-first 0.7.0
+
+3017 full-library cursor/order assertions, 16 new production-backed Android cache/selection lifecycle assertions, existing native policy/cache/hidden tests, 60 controller policy checks, 59 admin tests and production builds passed. Isolated HTTP integration passed 27 groups, including access to both assigned photos when the offline target is one. Signed APK retains the original signer. Manager deployment preserved the private environment, existing frame settings/assignments/releases and six Immich/proxy containers. Physical online/offline playback acceptance awaits installation of build35; USB was unavailable.
