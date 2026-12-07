@@ -161,6 +161,15 @@ def main():
         request("POST","/api/frame/settings",{"changes":{"brightness":101},"expected":{"brightness":60}},mt,expected=400)
         request("POST","/api/frame/settings",{"changes":{"brightness":75,"volume":30},"expected":{"brightness":60,"volume":20}},mt)
         checks.append("shared settings sync brightness zero back to management, isolate devices, require device/header auth, preserve newer per-field server edits, retry idempotently, and reject invalid or device-only fields")
+        request("GET","/api/frame/weather",bearer=token,expected=401)
+        request("GET","/api/frame/weather",bearer=mt,edge_value=None,expected=403)
+        assert request("GET","/api/frame/weather",bearer=mt)["enabled"] is False
+        clock=request("POST","/api/frame/settings",{"changes":{"showClock":True,"clockFormat":"time-24","clockTextSize":34},"expected":{"showClock":False,"clockFormat":"full-12","clockTextSize":26}},mt)
+        assert clock["settings"]["showClock"] is True and clock["settings"]["clockTextSize"]==34
+        assert request("GET","/api/frame/settings",bearer=dt)["settings"]["showClock"] is False
+        request("POST","/api/frame/settings",{"changes":{"weatherLatitude":91},"expected":{"weatherLatitude":0}},mt,expected=400)
+        request("POST","/api/frame/settings",{"changes":{"showClock":False,"clockFormat":"full-12","clockTextSize":26},"expected":{"showClock":True,"clockFormat":"time-24","clockTextSize":34}},mt)
+        checks.append("weather/clock endpoints preserve device authentication and isolation, validate geographic bounds, save boolean settings and avoid upstream requests when disabled")
         assert mom["frame"]["settings"]["fit"] == "cover"
         assert dad["frame"]["settings"]["fit"] == "cover"
         assert mom["frame"]["settings"]["cacheBudgetBytes"] == 512 * 1024**2
@@ -341,13 +350,20 @@ def main():
         assert hashlib.sha256(downloaded).hexdigest() == release["sha256"]
         checks.append("administrator-only APK download preserves exact release bytes/hash/size, attachment filename and no-store; device/query credentials rejected")
         request("PATCH", "/api/admin/frames/" + mid, {"releaseId": rid}, token)
+        assert request("GET", "/api/frame/update", bearer=mt)["update"] is None
+        request("POST", "/api/admin/releases/" + rid + "/approve", {}, bearer=mt, expected=401)
+        assert request("POST", "/api/admin/releases/" + rid + "/approve", {}, token)["approved"]
         assert request("GET", "/api/frame/manifest", bearer=mt)["update"]["id"] == rid
         payload, _ = request("GET", "/api/frame/releases/" + rid + "/apk", bearer=mt, raw=True)
         assert payload == apk.getvalue()
-        request("GET", "/api/frame/releases/" + rid + "/apk", bearer=dt, expected=404)
+        assert request("GET", "/api/frame/update", bearer=dt)["update"]["id"] == rid
         request("PATCH", "/api/admin/frames/" + mid, {"releaseId": None}, token)
-        request("GET", "/api/frame/releases/" + rid + "/apk", bearer=mt, expected=404)
-        checks.append("release archive guard, server SHA-256, per-device release authorization and unassignment")
+        assert request("GET", "/api/frame/update", bearer=mt)["update"]["id"] == rid
+        source = request("GET", "/api/admin/release-source", bearer=token)
+        assert not source["settings"]["enabled"]
+        request("PUT", "/api/admin/release-source", {"enabled":True,"repository":"https://evil.test/repo","checkIntervalMinutes":60}, token, expected=400)
+        request("GET", "/api/admin/release-source", bearer=mt, expected=401)
+        checks.append("pending APK cannot be offered until administrator approval; followers use latest approved, explicit pin and return-to-follow work; source settings require admin and reject arbitrary URLs")
 
         # Rate limit after all successful enrollment checks.
         limited = False
@@ -388,7 +404,7 @@ def main():
         request("DELETE", "/api/admin/frames/" + missing_fit, bearer=token, expected=204)
         checks.append("new frames and legacy missing fit default to Fill; explicit Fit survives unrelated patches, restart and migration")
         first_collection = request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
-        assert json.loads(state_path.read_text())["schemaVersion"] == 3
+        assert json.loads(state_path.read_text())["schemaVersion"] == 4
         if os.name != "nt":
             assert state_path.stat().st_mode & 0o777 == 0o600
         stop()

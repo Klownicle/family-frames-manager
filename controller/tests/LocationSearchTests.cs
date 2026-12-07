@@ -1,0 +1,18 @@
+using FamilyFrames;using System.Net;using System.Text.Json;
+int checks=0;void Check(bool yes,string why){checks++;if(!yes)throw new Exception(why);}
+async Task Reject(Func<Task> action,int status){try{await action();throw new Exception("Expected rejection");}catch(ApiException e){Check(e.Status==status,"Expected API status "+status);}}
+var now=DateTimeOffset.Parse("2026-12-07T17:00:00Z");var handler=new FakeLocations();using var http=new HttpClient(handler);using var service=new LocationSearchService(http,()=>now);
+await Reject(()=>service.Search("x",default),400);await Reject(()=>service.Search(new string('x',101),default),400);await Reject(()=>service.Search("bad\nterm",default),400);Check(handler.Count==0,"Validation before network");
+var found=await service.Search(" London ",default);Check(found.Results.Length==1&&found.Results[0].Latitude==51.5&&found.Results[0].Label=="London, England, United Kingdom","Disambiguated match and coordinates");
+Check(handler.Url!.Host=="geocoding-api.open-meteo.com"&&!handler.Credentials,"Fixed upstream, no credentials");await service.Search("LONDON",default);Check(handler.Count==1,"Trimmed case-insensitive cache");
+await Task.WhenAll(Enumerable.Range(0,10).Select(_=>service.Search("london",default)));Check(handler.Count==1,"Coalesced searches");
+await service.Search("A&B? #/",default);Check(handler.Url!.OriginalString.Contains("A%26B%3F%20%23%2F"),"Query cannot inject upstream parameters");
+now=now.AddMinutes(16);handler.Fail=true;await Reject(()=>service.Search("London",default),502);handler.Fail=false;await service.Search("London",default);Check(handler.Count==4,"Expired cache refresh and provider recovery");
+handler.Json="{}";Check((await service.Search("nothing",default)).Results.Length==0,"No matches is success");
+handler.Json="{\"results\":[{\"name\":\"Parrish\",\"admin1\":\"Florida\",\"admin2\":\"Manatee\",\"country\":\"United States\",\"postcodes\":[\"34219\"],\"latitude\":27.58,\"longitude\":-82.42}]}";var detailed=await service.Search("Parrish",default);Check(detailed.Results[0].Label.Contains("Manatee")&&detailed.Results[0].Label.Contains("34219"),"Result labels distinguish county/postal code where supplied");
+handler.Json="{\"results\":[{\"name\":\"Bad\",\"latitude\":100,\"longitude\":0},{\"name\":\"Wrong type\",\"latitude\":\"1\",\"longitude\":0},{\"name\":\"Zero\",\"latitude\":0,\"longitude\":0}]}";var valid=await service.Search("filtered",default);Check(valid.Results.Length==1&&valid.Results[0].Name=="Zero","Reject malformed/out-of-range results; zero valid");
+handler.Json="{\"results\":false}";await Reject(()=>service.Search("malformed",default),502);handler.Json=new string('x',65537);await Reject(()=>service.Search("oversized",default),502);
+handler.Json="{}";for(int i=0;i<20;i++)try{await service.Search("rate "+i,default);}catch(ApiException e){Check(e.Status==429,"Rate budget");}
+await Reject(()=>service.Search("rate extra",default),429);
+Console.WriteLine($"Passed {checks} location search, caching, validation, isolation and failure checks.");
+sealed class FakeLocations:HttpMessageHandler {public int Count;public bool Credentials,Fail;public Uri? Url;public string Json="{\"results\":[{\"name\":\"London\",\"admin1\":\"England\",\"country\":\"United Kingdom\",\"latitude\":51.5,\"longitude\":-0.12}]}";protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct){Count++;Url=r.RequestUri;Credentials|=r.Headers.Authorization!=null||r.Headers.Any(h=>h.Key.StartsWith("x-",StringComparison.OrdinalIgnoreCase));return Task.FromResult(new HttpResponseMessage(Fail?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK){Content=new StringContent(Json)});}}
