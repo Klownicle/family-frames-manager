@@ -1,0 +1,13 @@
+name: Bug report
+description: Report a reproducible issue without private data.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Remove credentials, setup codes, private photos, locations, runtime state and diagnostics."
+  - type: textarea
+    id: details
+    attributes:
+      label: Product/version, device, expected behavior, actual behavior and reproduction steps
+    validations:
+      required: true
