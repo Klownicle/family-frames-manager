@@ -248,6 +248,18 @@ def main():
         assert set(played) == {PHOTO1, PHOTO2}
         assert request("POST", "/api/frame/playback", deck, ht)["exhausted"] is True
         checks.append("full online deck and authenticated media include both assigned photos although offline cache target is one, without repeats")
+        request("POST", "/api/frame/playback-order", {"order": "today"}, ht)
+        daily = request("GET", "/api/frame/manifest?protocol=3", bearer=ht)
+        assert daily["settings"]["order"] == "today" and daily["playback"]["dateKey"]
+        assert daily["photos"][0]["id"] == full["photos"][0]["id"], "Today must preserve the existing offline sample"
+        assert daily["playback"]["total"] == 0, "Historical fixture photos are not today's captures"
+        daily_cursor = {"collectionId": daily["collectionId"], "scope": daily["playback"]["scope"], "seed": "c" * 32}
+        empty_day = request("POST", "/api/frame/playback", daily_cursor, ht)
+        assert empty_day["exhausted"] is True and empty_day["photo"] is None
+        request("POST", "/api/frame/playback", deck, ht, expected=409)
+        request("GET", page["photo"]["imageUrl"], bearer=ht, expected=409)
+        request("POST", "/api/frame/playback-order", {"order": "shuffle"}, ht)
+        checks.append("Today settings/date persist, preserve the offline sample, wait on empty days and reject stale online scope media/cursors")
         hm = request("GET", "/api/frame/manifest", bearer=ht)
         hc, first_photo = hm["collectionId"], hm["photos"][0]
         first_id = first_photo["id"]
