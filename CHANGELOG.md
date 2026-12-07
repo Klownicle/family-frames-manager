@@ -1,12 +1,50 @@
-# Current publication — December 7, 2026
+# Changelog
 
-- Multiple libraries per frame, optional Camera uploads sharing and source-labeled choices.
-- Stable random main cache plus configurable adaptive On This Day supplemental mix.
-- Device hardware/cache inventory, queued individual cache replacement and release retention.
-- Owner-approved screenshot/tap remote support, local-only unattended consent, retained screenshots and faster response.
-- Improved clock bootstrap, independently editable server address and settings processing pause.
-- Finger-following swipe transitions; inline update status and corrected library selection layout.
-- Validated API-key replacement for every source including the default account.
-- Android 0.2.3 / manager 0.2.2: bidirectional shared settings, durable offline edits, per-field conflicts and open-form refresh without losing drafts.
+## Android0.6.0/code33 / manager0.6.0 — 2026-12-07
 
-Launcher 0.5.0 is unchanged. See the feature and validation guides for behavior and remaining limits.
+- Mirror stable public GitHub APK releases into the controller’s offline catalog with bounded HTTPS downloads, metadata/SHA-256 verification, immutable version protection, status and manual/scheduled checks. No GitHub credentials reach a frame.
+- Require owner approval for imported/uploaded releases. Followers receive the newest approved build; explicit approved-version pins remain available. Protect the latest approved APK during retention, and preserve authenticated administrator downloads. Migrate private state to schema4.
+- Add persistent top update notices with Update and Do Not Update, no timeout/automatic install. Re-prompt for newer versions and on each cold start/reboot when startup checking is on. A private0.5.1/code32 bootstrap enables this behavior before the test release.
+- Move Check server certificate from About & controls to Connection in the0.6.0/code33 test APK.
+- Document the release/approval workflow, public issue reporting and remaining display-sleep investigation.
+
+## Manager 0.5.1 — 2026-12-07
+
+- Include county and the first available postal code in location match labels, distinguishing similarly named places such as Parrish, Florida. Existing app0.5.0 displays these server-provided labels without another APK update. Existing selected locations are unchanged.
+
+## Android 0.5.0 / manager 0.5.0 — 2026-12-07
+
+- Correct same-side stacking to compare actual box width, narrower on top, then height for equal widths. The earlier area comparison could put a wider, shorter box above a narrower, taller box.
+- Add explicit place/postal-code search and match selection on the frame and in the manager. Choosing a result fills coordinates and the editable location name together; show the saved name in the weather widget without the previous22-character cutoff.
+- Proxy authenticated searches through the controller to the fixed Open-Meteo geocoder, with cache/rate/size/time bounds and no device/Immich credentials forwarded. Preserve manual map/coordinate entry and ignore cancelled or superseded results.
+- Search errors/empty results leave the saved location unchanged. Search does not change timezone or enable weather automatically. Add GeoNames attribution and usage documentation.
+
+## Android 0.4.1 / manager 0.4.1 — 2026-12-07
+
+- Order same-side stacks by actual rendered box area, smaller above larger, recalculating after size/content/format changes. Equal-size ordering is stable.
+- Update native and manager help to describe size-based stacking. Native presentation policy coverage now includes18 assertions.
+
+## Android 0.4.0 / manager 0.4.0 — 2026-12-07
+
+- Add independent Left/Right positions, defaulting to clock left and weather right, with same-side stacking.
+- Move each side above its own photo caption/playback controls and return to the corner when those disappear. Limit touch interception to actual visible widget cards so the rest of the photo retains gestures.
+- Fit Geographic and Date & time settings into fixed two-column layouts with position controls. Avoid repeated visibility/layout changes while weather remains available.
+- Verified through an owner-approved session: live weather, both separate corners, both shared corners, and persistence/movement when playback controls appeared. The temporary weather location was cleared, the session stopped and clock remained enabled. Controller weather/setting policy checks passed23 cases; frontend checks/build passed.
+
+## Android 0.3.1 / manager 0.3.1 — 2026-12-07
+
+- Refine clock/weather into ambient widgets with primary time/temperature, smaller secondary details, content-sized faint grey backplates and text shadows. Extra weather details default Off.
+- Normalize weather timestamps to UTC Z. An actual Android 8.1 runtime probe confirmed Instant.parse rejects the equivalent +00:00 form; the native clock/image behavior was otherwise unaffected. Add a wire-format regression check.
+- Current clock remains independent of tap controls; weather retains the requested hide-on-failure behavior. During validation, test cleanup temporarily switched the overlays Off; that was not a playback timeout.
+
+## Android 0.3.0 / manager 0.3.0 — 2026-12-07
+
+- Rename Photo libraries to Slideshow configuration and move Photo playback there from Display & sound; retain the fixed sidebar and bounded library list.
+- Add Geographic settings with an offline Natural Earth map, pin/zoom/pan, precise coordinates, optional place label, units, extra weather details and text sizing. Both new overlays default Off.
+- Fetch current weather, condition, optional daily high/low, feels like, humidity and wind through the authenticated controller using the open-source Open-Meteo forecast API. Bound upstream cache/concurrency/rate/retries; never forward frame/Immich credentials.
+- Hide weather after unavailable data, failed refresh or network loss and show the error in Geographic settings; report separate weather-error telemetry to management. Old weather is not used as a failure fallback.
+- Add Show Date & Time on Screen with seven formats and independent text sizing. Use the existing frame timezone; photo capture-date captions remain separate.
+- Place clock and weather in bottom-right dark bubbles, left/right aligned respectively, moving above tap controls while those controls are visible. Sleep/settings covers retain priority.
+- Expose all new settings in the administrator UI with the existing safe draft and bidirectional synchronization behavior. Preserve non-preset sizes configured remotely when the native settings page opens.
+- Fix boolean type comparison in shared-setting synchronization (true/false are the same field type). Document app-window-only remote capture and its separate-window limitation in the web UI.
+- Verification:18 weather/cache/failure/recovery checks,14 new native presentation checks,59 web tests,25 isolated HTTP groups and a live controller weather fetch using public test-city coordinates. Physical final checks are recorded separately as they complete.
