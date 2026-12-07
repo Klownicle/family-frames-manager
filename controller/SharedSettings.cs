@@ -7,6 +7,7 @@ public sealed record SharedSettingsRequest(JsonElement Changes, JsonElement Expe
 public sealed record SharedSettingsResult(Frame Frame, string[] Accepted, string[] Conflicted);
 public static class SharedSettings
 {
+    static bool SameType(JsonValueKind a,JsonValueKind b)=>a==b||a is JsonValueKind.True or JsonValueKind.False&&b is JsonValueKind.True or JsonValueKind.False;
     public static SharedSettingsResult Apply(Frame frame, SharedSettingsRequest request)
     {
         if(request.Changes.ValueKind!=JsonValueKind.Object||request.Expected.ValueKind!=JsonValueKind.Object)
@@ -15,14 +16,14 @@ public static class SharedSettings
         var candidate=(JsonObject)current.DeepClone();var keys=new HashSet<string>();
         foreach(var property in request.Changes.EnumerateObject())
         {
-            if(!keys.Add(property.Name)||!current.ContainsKey(property.Name)||property.Value.ValueKind==JsonValueKind.Null||property.Value.ValueKind!=current[property.Name]!.GetValueKind())
+            if(!keys.Add(property.Name)||!current.ContainsKey(property.Name)||property.Value.ValueKind==JsonValueKind.Null||!SameType(property.Value.ValueKind,current[property.Name]!.GetValueKind()))
                 throw new ApiException(400,"Unknown, duplicate or null setting.");
             candidate[property.Name]=JsonNode.Parse(property.Value.GetRawText());
         }
         var expectedKeys=request.Expected.EnumerateObject().Select(p=>p.Name).ToArray();
         if(expectedKeys.Distinct().Count()!=expectedKeys.Length||!keys.SetEquals(expectedKeys))
             throw new ApiException(400,"Each changed setting needs exactly one expected value.");
-        if(request.Expected.EnumerateObject().Any(p=>p.Value.ValueKind!=current[p.Name]!.GetValueKind()))throw new ApiException(400,"Invalid expected setting type.");
+        if(request.Expected.EnumerateObject().Any(p=>!SameType(p.Value.ValueKind,current[p.Name]!.GetValueKind())))throw new ApiException(400,"Invalid expected setting type.");
         candidate.Deserialize<FrameSettings>(Security.Json)!.Validate();
         var accepted=new List<string>();var conflicted=new List<string>();bool changed=false;
         foreach(string key in keys)
@@ -32,7 +33,7 @@ public static class SharedSettings
             if(!JsonNode.DeepEquals(current[key],expected)){conflicted.Add(key);continue;}
             current[key]=candidate[key]?.DeepClone();accepted.Add(key);changed=true;
         }
-        var settings=current.Deserialize<FrameSettings>(Security.Json)!;settings.Validate();
+        var settings=current.Deserialize<FrameSettings>(Security.Json)!;try{settings.Validate();}catch(ApiException){return new(frame,[],keys.ToArray());}
         return new(changed?frame with{Settings=settings,ConfigVersion=frame.ConfigVersion+1}:frame,accepted.ToArray(),conflicted.ToArray());
     }
 }

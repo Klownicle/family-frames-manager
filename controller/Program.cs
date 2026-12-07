@@ -23,10 +23,15 @@ var sources = new SourceLibraries(store, builder.Configuration, fixtures);
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(sources);
 builder.Services.AddSingleton<RemoteControl>();
+builder.Services.AddSingleton<WeatherService>();
+builder.Services.AddSingleton<ReleaseCatalog>();
+builder.Services.AddSingleton<GitHubReleaseMirror>();
+builder.Services.AddHostedService(services=>services.GetRequiredService<GitHubReleaseMirror>());
+builder.Services.AddSingleton<LocationSearchService>();
 builder.Services.AddSingleton<FaceFocusService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<FaceFocusService>());
 var limiter = new EnrollmentLimiter();
-var releaseGate = new object();
+var releaseGate = store.ReleaseGate;
 var app = builder.Build();
 var focusService = app.Services.GetRequiredService<FaceFocusService>();
 var remote = app.Services.GetRequiredService<RemoteControl>();
@@ -78,6 +83,10 @@ app.Use(async (context, next) =>
 });
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/api/frame/weather",async(HttpContext context,WeatherService weather,CancellationToken ct)=>{string id=(string)context.Items["frameId"]!;return Results.Ok(await weather.Get(store.Frame(id).Settings,ct));});
+app.MapGet("/api/frame/locations",async(string? query,LocationSearchService locations,CancellationToken ct)=>Results.Ok(await locations.Search(query,ct)));
+app.MapGet("/api/admin/locations",async(string? query,LocationSearchService locations,CancellationToken ct)=>Results.Ok(await locations.Search(query,ct)));
+app.MapGet("/api/admin/frames/{id}/weather",async(string id,WeatherService weather,CancellationToken ct)=>Results.Ok(await weather.Get(store.Frame(Security.Id(id)).Settings,ct)));
 app.MapPost("/api/admin/access-key", (ReplaceAdministratorKey request, HttpContext context) =>
 {
     var session = (AdministratorAccess.Session)context.Items["administrator"]!;
@@ -212,7 +221,7 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
             CacheSkipCollectionId = reshuffle ? null : old.CacheSkipCollectionId,
             AlbumAssignedAt = CachePolicy.AssignmentTimes(old.AlbumIds, nextAlbums, old.AlbumAssignedAt, assignedAt, sourceChanged),
             PhotoAssignedAt = CachePolicy.AssignmentTimes(old.PhotoIds, nextPhotos, old.PhotoAssignedAt, assignedAt, sourceChanged),
-            Settings = settings, ReleaseId = releaseId, ConfigVersion = old.ConfigVersion + 1
+            Settings = settings, ReleaseId = releaseId, UpdatePinned = patch.TryGetProperty("releaseId",out _) ? releaseId is not null : old.UpdatePinned, ConfigVersion = old.ConfigVersion + 1
         };
     });
     return Results.Ok(result.Public());
@@ -346,30 +355,16 @@ app.MapGet("/api/admin/releases/{id}/download", (string id) =>
     if (!File.Exists(path)) throw new ApiException(404, "Release file is unavailable.");
     lock(releaseGate){if(!File.Exists(path))throw new ApiException(404,"Release was retired; refresh the list.");return Results.File(new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete), "application/vnd.android.package-archive", fileDownloadName: $"Family-Frame-build-{release.VersionCode}.apk", enableRangeProcessing: false);}
 });
-app.MapPost("/api/admin/releases", async (int versionCode, string versionName, HttpContext context) =>
+app.MapPost("/api/admin/releases", async (int versionCode, string versionName, HttpContext context, ReleaseCatalog catalog) =>
 {
-    if (versionCode <= 0 || string.IsNullOrWhiteSpace(versionName) || versionName.Length > 80 || versionName.Any(char.IsControl)) throw new ApiException(400, "Invalid release version.");
-    byte[] bytes = await ImmichLibrary.ReadBounded(context.Request.Body, 64 * 1024 * 1024, context.RequestAborted);
-    try
-    {
-        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-        if (archive.Entries.Count > 20000 || archive.GetEntry("AndroidManifest.xml") is null || archive.GetEntry("classes.dex") is null) throw new InvalidDataException();
-    }
-    catch (InvalidDataException) { throw new ApiException(400, "Release must be an Android APK. Device verifies package, version and signing certificate before install."); }
-    var release = new Release(Guid.NewGuid().ToString(), versionCode, versionName, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bytes.LongLength, DateTimeOffset.UtcNow);
-    string path = Path.Combine(store.ReleaseDirectory, release.Id + ".apk");
-    try
-    {
-        await File.WriteAllBytesAsync(path, bytes, context.RequestAborted);
-        lock(releaseGate){var removed=store.Change(db =>
-        {
-            if (db.Releases.Any(r => r.VersionCode == versionCode)) throw new ApiException(400, "Release version already exists or release limit reached.");
-            db.Releases.Add(release);var pruned=ManagerPolicy.Prune(db);if(pruned.Any(r=>r.Id==release.Id))throw new ApiException(400,"This build is older than the retained release window. Increase retention first.");return pruned;
-        });foreach(var old in removed){try{File.Delete(Path.Combine(store.ReleaseDirectory,old.Id+".apk"));}catch(IOException){}}}
-    }
-    catch { if (File.Exists(path)) File.Delete(path); throw; }
+    byte[] bytes = await ImmichLibrary.ReadBounded(context.Request.Body, ReleaseCatalog.MaxBytes, context.RequestAborted);
+    var release = await catalog.Add(bytes,versionCode,versionName,context.RequestAborted);
     return Results.Created("/api/admin/releases", release);
 });
+app.MapPost("/api/admin/releases/{id}/approve",(string id,ReleaseCatalog catalog)=>Results.Ok(catalog.Approve(Security.Id(id))));
+app.MapGet("/api/admin/release-source",(GitHubReleaseMirror mirror)=>Results.Ok(new{settings=store.Snapshot().ReleaseSource,status=mirror.Status}));
+app.MapPut("/api/admin/release-source",(GitHubReleaseSettings settings)=>{settings.Validate();lock(releaseGate)store.Change(db=>{db.ReleaseSource=settings;return true;});return Results.Ok(settings);});
+app.MapPost("/api/admin/release-source/check",async(GitHubReleaseMirror mirror,CancellationToken ct)=>Results.Ok(await mirror.Check(ct,true)));
 
 app.MapGet("/api/frame/manifest", async (int? protocol, HttpContext context) =>
 {
@@ -381,7 +376,7 @@ app.MapGet("/api/frame/manifest", async (int? protocol, HttpContext context) =>
     var dayPhotos = protocol==2 ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
-    var release = store.Snapshot().Releases.FirstOrDefault(r => r.Id == frame.ReleaseId);
+    var release = ReleaseCatalog.Offer(store.Snapshot(),frame);
     var update = release is null ? null : new { release.Id, release.VersionCode, release.VersionName, release.Sha256, release.SizeBytes, downloadUrl = "/api/frame/releases/" + release.Id + "/apk" };
     var outputPhotos = photos.Select((p, priority) => new { p.Id, p.AlbumName, p.TakenAt, p.Description, p.MediaRevision, sourceId = p.SourceId ?? frame.SourceId, sourceName = p.SourceName ?? account.Source.Name,
         focusRegion = account.Focus(focusService, p), cachePriority = priority,
@@ -418,7 +413,7 @@ app.MapPost("/api/frame/day-buffer",(DayBufferRequest request,HttpContext contex
     var frame=Current(context,store);var updated=store.Update(frame.Id,current=>{var settings=current.Settings with {OnThisDayBufferPhotos=request.Photos};settings.Validate();return current with {Settings=settings,ConfigVersion=current.ConfigVersion+1};});return Results.Ok(new {photos=updated.Settings.OnThisDayBufferPhotos});
 });
 app.MapGet("/api/frame/update",(HttpContext context)=>{
-    var frame=Current(context,store);var release=store.Snapshot().Releases.FirstOrDefault(r=>r.Id==frame.ReleaseId);
+    var frame=Current(context,store);var release=ReleaseCatalog.Offer(store.Snapshot(),frame);
     return Results.Ok(new {frameId=frame.Id,update=release is null?null:new {release.Id,release.VersionCode,release.VersionName,release.Sha256,release.SizeBytes,downloadUrl="/api/frame/releases/"+release.Id+"/apk"}});
 });
 app.MapPost("/api/frame/timezone", (TimezoneRequest request, HttpContext context) =>
@@ -548,7 +543,7 @@ app.MapGet("/api/frame/releases/{id}/apk", (string id, HttpContext context) =>
 {
     var frame = Current(context, store);
     id = Security.Id(id);
-    if (frame.ReleaseId != id || !store.Snapshot().Releases.Any(r => r.Id == id)) throw new ApiException(404, "Release is not assigned to this frame.");
+    if (ReleaseCatalog.Offer(store.Snapshot(),frame)?.Id != id) throw new ApiException(404, "Release is not assigned to this frame.");
     lock(releaseGate){string path=Path.Combine(store.ReleaseDirectory,id+".apk");if(!File.Exists(path))throw new ApiException(404,"Release is unavailable.");return Results.File(new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete), "application/vnd.android.package-archive", enableRangeProcessing:false);}
 });
 app.UseDefaultFiles();

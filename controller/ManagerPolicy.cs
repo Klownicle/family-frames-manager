@@ -13,6 +13,7 @@ public sealed record ManagerPolicy
     public static Release[] Prune(Database db)
     {
         var retained=db.Releases.OrderByDescending(r=>r.VersionCode).Take(db.Policy.ReleaseRetention).Select(r=>r.Id)
+            .Concat(db.Releases.Where(r=>r.Approved).OrderByDescending(r=>r.VersionCode).Take(1).Select(r=>r.Id))
             .Concat(db.Frames.Where(f=>f.ReleaseId is not null).Select(f=>f.ReleaseId!)).ToHashSet();
         var removed=db.Releases.Where(r=>!retained.Contains(r.Id)).ToArray();
         db.Releases.RemoveAll(r=>!retained.Contains(r.Id));return removed;

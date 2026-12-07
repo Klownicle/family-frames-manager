@@ -25,9 +25,25 @@ public sealed record FrameSettings
     public long CacheBudgetBytes { get; init; } = DefaultCacheBudgetBytes;
     public string Fit { get; init; } = "cover";
     public string Order { get; init; } = "shuffle";
+    public bool ShowWeather { get; init; }
+    public bool WeatherLocationSet { get; init; }
+    public double WeatherLatitude { get; init; }
+    public double WeatherLongitude { get; init; }
+    public string WeatherLocationName { get; init; } = "";
+    public string WeatherUnits { get; init; } = "fahrenheit";
+    public int WeatherTextSize { get; init; } = 22;
+    public string WeatherPosition { get; init; } = "right";
+    public bool WeatherDetails { get; init; }
+    public bool ShowClock { get; init; }
+    public string ClockFormat { get; init; } = "full-12";
+    public int ClockTextSize { get; init; } = 26;
+    public string ClockPosition { get; init; } = "left";
 
     public void Validate()
     {
+        if(ClockPosition is not("left" or "right")||WeatherPosition is not("left" or "right"))throw new ApiException(400,"Choose left or right for the clock and weather positions.");
+        if(!double.IsFinite(WeatherLatitude)||!double.IsFinite(WeatherLongitude)||WeatherLatitude is < -90 or >90||WeatherLongitude is < -180 or >180||WeatherUnits is not("fahrenheit" or "celsius")||WeatherTextSize is <14 or >40||ClockTextSize is <14 or >48||ClockFormat is not("full-12" or "full-24" or "compact-12" or "compact-24" or "time-12" or "time-24" or "date")||WeatherLocationName is null||WeatherLocationName.Length>60||WeatherLocationName.Any(char.IsControl))throw new ApiException(400,"Invalid geographic or on-screen clock setting.");
+        if(ShowWeather&&!WeatherLocationSet)throw new ApiException(400,"Choose a weather location before showing weather.");
         if (IntervalSeconds is < 5 or > 3600 || Brightness is < 0 or > 100 || Volume is < 0 or > 100 || MaxCachePhotos is < 1 or > 1000 || OnThisDayBufferPhotos is <0 or >100 || OnThisDayWeightPercent is <0 or >100 || CacheBudgetBytes is < MinCacheBudgetBytes or > MaxCacheBudgetBytes)
             throw new ApiException(400, "A frame setting is outside its allowed range.");
         foreach (var time in new[] { SleepStart, SleepEnd })
@@ -57,11 +73,13 @@ public sealed record Heartbeat
     public DeviceInformation? Device { get; init; }
     public CacheInventory? Inventory { get; init; }
     public string? Error { get; init; }
+    public string? WeatherError { get; init; }
 
     public void Validate()
     {
         if (UptimeSeconds < 0 || VersionCode < 0 || CachedPhotos is < 0 or > 1000 || FreeBytes < 0 || AppVersion is null || AppVersion.Length > 80 || (Error?.Length ?? 0) > 300 || (CurrentPhotoId?.Length ?? 0) > 80)
             throw new ApiException(400, "Invalid heartbeat.");
+        if((WeatherError?.Length??0)>300)throw new ApiException(400,"Invalid weather status.");
         Device?.Validate();Inventory?.Validate();
         // Optional fields preserve compatibility with existing devices. A complete
         // storage sample must describe one volume; never manufacture missing values.
@@ -102,13 +120,14 @@ public sealed record Frame
     public long HiddenVersion { get; init; }
     public FrameSettings Settings { get; init; } = new();
     public string? ReleaseId { get; init; }
+    public bool UpdatePinned {get;init;}
     public DateTimeOffset? LastSeen { get; init; }
     public Heartbeat? Heartbeat { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public string? EnrollmentHash { get; init; }
     public DateTimeOffset? EnrollmentExpiresAt { get; init; }
     public long ConfigVersion { get; init; } = 1;
-    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, ReleaseId, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
+    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, ReleaseId, UpdatePinned, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
 }
 public sealed record Source
 {
@@ -122,16 +141,24 @@ public sealed record Source
     public long Version { get; init; } = 1;
     public object Public(bool configured) => new { Id, Name, IsDefault = Id == DefaultId, Configured = configured };
 }
-public sealed record Release(string Id, int VersionCode, string VersionName, string Sha256, long SizeBytes, DateTimeOffset CreatedAt);
+public sealed record Release(string Id, int VersionCode, string VersionName, string Sha256, long SizeBytes, DateTimeOffset CreatedAt)
+{
+    public bool Approved {get;init;}
+    public DateTimeOffset? ApprovedAt {get;init;}
+    public string? SourceRepository {get;init;}
+    public string? SourceTag {get;init;}
+    public string? SourceUrl {get;init;}
+}
 public sealed record Database
 {
-    public int SchemaVersion { get; init; } = 3;
+    public int SchemaVersion { get; init; } = 4;
     // Private persisted hash only; never included in administrator/device DTOs.
     public AdministratorCredential? Administrator { get; set; }
     public List<Source> Sources { get; init; } = [];
     public List<Frame> Frames { get; init; } = [];
     public List<Release> Releases { get; init; } = [];
     public ManagerPolicy Policy {get;set;} = new();
+    public GitHubReleaseSettings ReleaseSource {get;set;} = new();
 }
 public sealed record Album(string Id, string Name, int AssetCount, string? ThumbnailAssetId);
 public sealed record Photo(string Id, string? AlbumName, DateTimeOffset? TakenAt, string? Description,
