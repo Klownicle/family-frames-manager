@@ -11,7 +11,7 @@ public static class OnlinePlayback
     public static string Scope(Frame frame,string collection,DateTimeOffset? instant=null)
     {
         var now=instant??DateTimeOffset.UtcNow;
-        string day=frame.Settings.Order=="on-this-day"?TimeZoneInfo.ConvertTime(now,TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone)).ToString("yyyy-MM-dd"):"";
+        string day=frame.Settings.Order=="today"?DateKey(frame,now)+"@"+frame.Settings.Timezone:frame.Settings.Order=="on-this-day"?DateKey(frame,now):"";
         return Security.Hash("online-v1\0"+frame.Id+"\0"+collection+"\0"+frame.CacheSelectionSeed+"\0"+frame.Settings.Order+"\0"+day+"\0"+string.Join(',',frame.DisabledSourceIds.Order(StringComparer.Ordinal)));
     }
     public static bool Today(Photo photo,Frame frame,DateTimeOffset? instant=null)
@@ -19,6 +19,16 @@ public static class OnlinePlayback
         var today=TimeZoneInfo.ConvertTime(instant??DateTimeOffset.UtcNow,TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone));
         return photo.TakenAt is DateTimeOffset at&&at.Month==today.Month&&at.Day==today.Day;
     }
+    public static string DateKey(Frame frame,DateTimeOffset? instant=null)=>TimeZoneInfo.ConvertTime(instant??DateTimeOffset.UtcNow,TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone)).ToString("yyyy-MM-dd");
+    public static bool CurrentDay(Photo photo,Frame frame,DateTimeOffset? instant=null)=>photo.TakenAt is DateTimeOffset at&&TimeZoneInfo.ConvertTime(at,TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone)).ToString("yyyy-MM-dd")==DateKey(frame,instant);
+    public static string CaptureRank(Photo photo)=>(photo.TakenAt??DateTimeOffset.MinValue).UtcTicks.ToString("D19")+":"+photo.Id;
+    public static string SequenceRevision(Photo[] photos)
+    {
+        using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach(var photo in photos.OrderBy(p=>p.Id,StringComparer.Ordinal))hash.AppendData(System.Text.Encoding.UTF8.GetBytes(photo.Id+"\0"+CaptureRank(photo)+"\0"+photo.MediaRevision+"\n"));
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+    public static bool Wrapped(Photo[] eligible,Frame frame,OnlinePlaybackRequest request,Photo? next)=>frame.Settings.Order=="today"&&next is not null&&eligible.FirstOrDefault(p=>p.Id==request.After) is Photo prior&&string.CompareOrdinal(CaptureRank(next),CaptureRank(prior))<=0;
     public static string[] RetainedIds(string? ids)
     {
         if(string.IsNullOrEmpty(ids))return [];
@@ -33,12 +43,12 @@ public static class OnlinePlayback
         if(request.After is not null&&request.After.Length>0)Security.Id(request.After);
         if(request.Previous is not null&&request.Previous.Length>0)Security.Id(request.Previous);
         if(frame.Settings.Order!="on-this-day"&&request.Lane!="all")throw new ApiException(400,"This playback order requires the full collection.");
-        var pool=eligible.Where(photo=>request.Lane=="all"||Today(photo,frame,now)==(request.Lane=="day"));
-        bool chronological=frame.Settings.Order=="chronological";
+        var pool=eligible.Where(photo=>(frame.Settings.Order!="today"||CurrentDay(photo,frame,now))&&(request.Lane=="all"||Today(photo,frame,now)==(request.Lane=="day")));
+        bool chronological=frame.Settings.Order is "chronological" or "today";
         string HashRank(string id)=>Security.Hash(request.Seed+"\0"+id)+":"+id;
         string? pivot=!chronological&&!string.IsNullOrEmpty(request.Previous)?HashRank(request.Previous):null;
         string RankId(string id)=>pivot is null?HashRank(id):(string.CompareOrdinal(HashRank(id),pivot)>0?"a":"b")+HashRank(id);
-        string Rank(Photo p)=>chronological?((p.TakenAt??DateTimeOffset.MinValue).UtcTicks.ToString("D19")+":"+p.Id):RankId(p.Id);
+        string Rank(Photo p)=>chronological?CaptureRank(p):RankId(p.Id);
         string? after=null;
         if(!string.IsNullOrEmpty(request.After))
         {
@@ -49,6 +59,7 @@ public static class OnlinePlayback
         var ordered=pool.Select(photo=>(Photo:photo,Rank:Rank(photo))).Where(pair=>after is null||string.CompareOrdinal(pair.Rank,after)>0).OrderBy(pair=>pair.Rank,StringComparer.Ordinal);
         // A fixed cycle-boundary pivot rotates the entire deck, keeping the previous
         // image last without losing any items or changing cursor order halfway through.
-        return ordered.Select(pair=>pair.Photo).FirstOrDefault();
+        var next=ordered.Select(pair=>pair.Photo).FirstOrDefault();
+        return next??(frame.Settings.Order=="today"?pool.OrderBy(CaptureRank,StringComparer.Ordinal).FirstOrDefault():null);
     }
 }

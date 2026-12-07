@@ -48,7 +48,7 @@ public sealed record FrameSettings
             throw new ApiException(400, "A frame setting is outside its allowed range.");
         foreach (var time in new[] { SleepStart, SleepEnd })
             if (time is null || !Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")) throw new ApiException(400, "Sleep times must use HH:mm.");
-        if (Fit is not ("contain" or "cover") || Order is not ("shuffle" or "chronological" or "on-this-day")) throw new ApiException(400, "Unknown fit or ordering setting.");
+        if (Fit is not ("contain" or "cover") || Order is not ("shuffle" or "chronological" or "on-this-day" or "today")) throw new ApiException(400, "Unknown fit or ordering setting.");
         try { TimeZoneInfo.FindSystemTimeZoneById(Timezone); }
         catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException) { throw new ApiException(400, "Unknown time zone."); }
     }

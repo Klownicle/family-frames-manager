@@ -377,7 +377,7 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, HttpCont
     var dayPhotos = modern ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
     var playable=protocol is >=3?assigned.Playable(frame,account.Source.CollectionId):[];
     var retainedIds=OnlinePlayback.RetainedIds(online);
-    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray()}:null;
+    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray()}:null;
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
     var release = ReleaseCatalog.Offer(store.Snapshot(),frame);
@@ -396,7 +396,7 @@ app.MapPost("/api/frame/playback",async(OnlinePlaybackRequest request,HttpContex
     if(request.CollectionId!=account.Source.CollectionId)throw new ApiException(409,"Photo collection changed; refresh synchronization.");
     var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var playable=eligible.Playable(frame,account.Source.CollectionId);
     var next=OnlinePlayback.Next(playable,frame,request);account.EnsureCurrent();Unchanged(context,store,frame);
-    return Results.Ok(new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),collectionId=account.Source.CollectionId,total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),photo=next is null?null:DevicePhoto(next,account,focusService,-1),exhausted=next is null});
+    return Results.Ok(new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),collectionId=account.Source.CollectionId,total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),photo=next is null?null:DevicePhoto(next,account,focusService,-1),wrapped=OnlinePlayback.Wrapped(playable,frame,request,next),exhausted=next is null});
 });
 app.MapPost("/api/admin/frames/{id}/remote",(string id)=>{var frame=store.Frame(Security.Id(id));return Results.Ok(remote.Start(frame.Id));});
 app.MapGet("/api/admin/frames/{id}/remote",(string id)=>{store.Frame(Security.Id(id));return Results.Ok(new {session=remote.Status(id)});});
