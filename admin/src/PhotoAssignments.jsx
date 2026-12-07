@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sourceIdFor } from './PhotoAccounts.jsx';
-import { MAX_ALBUM_ASSIGNMENTS, MAX_DIRECT_PHOTO_ASSIGNMENTS, assignmentLimitError, toggleAssignment } from './assignmentLimits.js';
+import { MAX_ALBUM_ASSIGNMENTS, MAX_DIRECT_PHOTO_ASSIGNMENTS, assignmentLimitError, toggleAssignment, isCameraUploads, countAlbumAssignments, toggleAlbumAssignment } from './assignmentLimits.js';
 
 const encode = encodeURIComponent;
 
-export function PhotoAssignments({ frame, api, onUpdate, components, drafts }) {
+export function PhotoAssignments({ frame, api, onUpdate, components, drafts, limits = {} }) {
   const { Icon, Notice, Empty, Thumbnail } = components;
+  const maxAlbums=limits.maxAlbumAssignments??MAX_ALBUM_ASSIGNMENTS, maxPhotos=limits.maxPhotoAssignments??MAX_DIRECT_PHOTO_ASSIGNMENTS;
   const sourceId = sourceIdFor(frame);
   const [albums, setAlbums] = useState([]);
   const [browseId, setBrowseId] = useState('');
@@ -81,9 +82,9 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts }) {
   const photos = albumPhotos.get(browseId) || [];
   const photoLoading = browseId && !albumPhotos.has(browseId) && !albumErrors[browseId];
   const readFailed = Object.keys(albumErrors).length > 0;
-  const albumLimitReached = albumIds.length >= MAX_ALBUM_ASSIGNMENTS;
-  const photoLimitReached = photoIds.length >= MAX_DIRECT_PHOTO_ASSIGNMENTS;
-  const limitError = assignmentLimitError(albumIds, photoIds);
+  const albumLimitReached = countAlbumAssignments(albumIds) >= maxAlbums;
+  const photoLimitReached = photoIds.length >= maxPhotos;
+  const limitError = assignmentLimitError(albumIds, photoIds, limits);
 
   function refreshPreviews() {
     // Invalidate synchronously so even a promise that settles before React's
@@ -96,22 +97,22 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts }) {
     refreshPreviews(); setBrowseId(id);
   }
   function toggleAlbum(id) {
-    if (busy || (!albumIds.includes(id) && albumLimitReached)) return;
+    if (busy || (!isCameraUploads(id) && !albumIds.includes(id) && albumLimitReached)) return;
     refreshPreviews();
-    setAlbumIds(previous => toggleAssignment(previous, id, MAX_ALBUM_ASSIGNMENTS));
+    setAlbumIds(previous => toggleAlbumAssignment(previous, id, maxAlbums));
     setSaved(false); setError('');
   }
   function togglePhoto(id) {
     // A disabled button is also guarded here: unresolved membership must never
     // present a conflicting individual-selection action as effective.
     if (busy || browseInherited || membershipPending || inheritedIds.has(id)) return;
-    setPhotoIds(previous => toggleAssignment(previous, id, MAX_DIRECT_PHOTO_ASSIGNMENTS));
+    setPhotoIds(previous => toggleAssignment(previous, id, maxPhotos));
     setSaved(false); setError('');
   }
   async function save() {
     // Validate before sending while preserving every choice for correction.
     if (busy) return;
-    const problem = assignmentLimitError(albumIds, photoIds);
+    const problem = assignmentLimitError(albumIds, photoIds, limits);
     if (problem) { setError(problem); return; }
     const abort = new AbortController(); saveRequest.current = abort;
     const submitted = { albumIds: [...albumIds], photoIds: [...photoIds] };
@@ -129,13 +130,13 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts }) {
     <div className="section-heading"><div><h2>Something they’ll love seeing.</h2><p>Share an album for ongoing updates, or choose a few photos.</p></div><div className="button-row"><button className="secondary" disabled={busy || (!browseId && !albumIds.length)} onClick={refreshPreviews}>Refresh album previews</button><button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save photo choices'}</button></div></div>
     <Notice>{limitError || error}</Notice>
     <Notice type="success">{saved ? 'Photo choices saved. The frame will pick them up on its next successful sync.' : ''}</Notice>
-    <div className="selection-summary" aria-live="polite"><span><strong>{albumIds.length.toLocaleString('en-US')} / 200</strong> whole albums</span><span><strong>{photoIds.length.toLocaleString('en-US')} / 1,000</strong> direct photo choices</span>{dirty && <span className="unsaved">Unsaved changes</span>}</div>
-    <p className="selection-help" id="assignment-limits">Choose up to 200 whole albums and 1,000 individual photos per frame. Photos included through an album do not use individual choices. {albumLimitReached ? 'Album limit reached: uncheck an album before adding another. ' : ''}{photoLimitReached ? 'Direct-photo limit reached: remove an individual choice before adding another. ' : ''}These selection limits are separate from the frame’s storage limit.</p>
+    <div className="selection-summary" aria-live="polite"><span><strong>{countAlbumAssignments(albumIds).toLocaleString('en-US')} / {maxAlbums.toLocaleString('en-US')}</strong> whole albums</span><span><strong>{photoIds.length.toLocaleString('en-US')} / {maxPhotos.toLocaleString('en-US')}</strong> direct photo choices</span>{albumIds.some(isCameraUploads)&&<span>{albumIds.filter(isCameraUploads).length} Camera uploads collections</span>}{dirty && <span className="unsaved">Unsaved changes</span>}</div>
+    <p className="selection-help" id="assignment-limits">Choose up to {maxAlbums.toLocaleString('en-US')} whole albums and {maxPhotos.toLocaleString('en-US')} individual photos per frame. Photos included through an album do not use individual choices. {albumLimitReached ? 'Album limit reached: uncheck an album before adding another. ' : ''}{photoLimitReached ? 'Direct-photo limit reached: remove an individual choice before adding another. ' : ''}These selection limits are separate from the frame’s storage limit.</p>
     {loading ? <div className="loading">Loading your albums…</div> : !albums.length ? <Empty title="Your albums will appear here.">Connect the controller to your Immich account, then create or share an album in Immich.</Empty> : <div className="library-browser">
       <aside className="album-list">
         <label className="search-label">Find an album<input type="search" placeholder="Search albums…" value={filter} onChange={event => setFilter(event.target.value)}/></label>
         <div className="album-list-items">{albums.filter(album => album.name.toLowerCase().includes(filter.toLowerCase())).map(album => <div key={album.id} className={`album-row ${browseId === album.id ? 'selected' : ''}`}>
-          <input type="checkbox" aria-label={`Share entire album ${album.name}`} aria-describedby="assignment-limits" checked={albumIds.includes(album.id)} disabled={busy || (albumLimitReached && !albumIds.includes(album.id))} onChange={() => toggleAlbum(album.id)}/>
+          <input type="checkbox" aria-label={`Share entire album ${album.name}`} aria-describedby="assignment-limits" checked={albumIds.includes(album.id)} disabled={busy || (albumLimitReached && !isCameraUploads(album.id) && !albumIds.includes(album.id))} onChange={() => toggleAlbum(album.id)}/>
           <button onClick={() => browseAlbum(album.id)}><strong>{album.name}</strong><small>{album.assetCount ?? '—'} items in Immich</small></button><Icon name="arrow" size={16}/>
         </div>)}</div>
         <p className="fine-print">Check an album to include its photos automatically. New photos added there will follow. Click its name to preview without changing the selection.</p>
@@ -156,7 +157,7 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts }) {
               const atPhotoLimit = photoLimitReached && !direct;
               const disabled = busy || inherited || membershipPending || atPhotoLimit;
               const title = photo.description || (photo.takenAt ? new Date(photo.takenAt).toLocaleDateString() : 'Photo');
-              const reason = inherited ? `Included through a shared album${direct ? '; also directly selected' : ''}` : membershipPending ? 'Checking shared albums before changing this photo' : atPhotoLimit ? '1,000 direct photos selected; remove a direct choice before adding this photo' : `${selected ? 'Unselect' : 'Select'} photo`;
+              const reason = inherited ? `Included through a shared album${direct ? '; also directly selected' : ''}` : membershipPending ? 'Checking shared albums before changing this photo' : atPhotoLimit ? 'Direct-photo limit reached; remove a direct choice before adding this photo' : `${selected ? 'Unselect' : 'Select'} photo`;
               return <button className={`photo-tile ${selected ? 'chosen' : ''} ${inherited ? 'inherited' : ''}`} aria-pressed={selected} aria-label={`${reason}: ${title}`} aria-describedby={inherited || membershipPending ? 'album-selection-help' : atPhotoLimit ? 'assignment-limits' : undefined} title={reason} disabled={disabled} key={photo.id} onClick={() => togglePhoto(photo.id)}>
                 <Thumbnail key={`${sourceId}:${photo.id}`} id={photo.id} sourceId={sourceId} api={api}/>
                 <span className="photo-check">{selected && <Icon name="check" size={16}/>}</span>
