@@ -731,6 +731,29 @@ def main():
         request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": True}, ctok)
         mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
         assert len(mix["photos"]) == 3
+        # Calendar rotation narrows online eligibility, never the stable offline sample.
+        before_rotation_ids = {p["id"] for p in mix["photos"]}
+        assert mix["settings"]["alternateLibraries"] == "off"
+        request("PATCH", f"/api/admin/frames/{cid}", {"settings": {"alternateLibraries": "hourly"}}, token, expected=400)
+        old_scope = request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)["playback"]["scope"]
+        for rotation_mode in ["daily", "weekly", "monthly"]:
+            request("PATCH", f"/api/admin/frames/{cid}", {"settings": {"alternateLibraries": rotation_mode}}, token)
+            rotated = request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)
+            active_source = rotated["rotation"]["activeSourceId"]
+            assert active_source in {DEFAULT_SOURCE, sid} and rotated["rotation"]["nextChangeAt"]
+            assert all(library["participates"] for library in rotated["libraries"])
+            assert {p["id"] for p in rotated["photos"]} == before_rotation_ids
+            assert rotated["collectionId"] == mix["collectionId"]
+            assert rotated["playback"]["total"] == sum(p["sourceId"] == active_source for p in mix["photos"])
+            rotation_cursor = {"collectionId": rotated["collectionId"], "scope": rotated["playback"]["scope"], "seed": "d"*32}
+            selected = request("POST", "/api/frame/playback", rotation_cursor, ctok)
+            assert selected["photo"]["sourceId"] == active_source
+            request("POST", "/api/frame/playback", dict(rotation_cursor, scope=old_scope), ctok, expected=409)
+            assert request("GET", f"/api/admin/frames/{cid}", bearer=token)["rotation"]["activeSourceId"] == active_source
+        updated_rotation = request("POST", "/api/frame/settings", {"changes": {"alternateLibraries": "off"}, "expected": {"alternateLibraries": "monthly"}}, ctok)
+        assert updated_rotation["accepted"] == ["alternateLibraries"] and updated_rotation["settings"]["alternateLibraries"] == "off"
+        assert request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)["playback"]["total"] == 3
+        checks.append("calendar library rotation persists through admin/device settings, isolates online source and cursors, reports active library and retains the unchanged offline sample")
         inventory = {"collectionId": mix["collectionId"], "photoIds": [p["id"] for p in mix["photos"]]}
         device = {"manufacturer": "Test", "model": "Synthetic frame", "androidVersion": "8.1", "firmware": "Fixture", "architecture": "armeabi-v7a", "apiLevel": 27, "screenWidth": 1280, "screenHeight": 800, "densityDpi": 160, "memoryTotalBytes": 1024**3}
         request("POST", "/api/frame/heartbeat", {"cachedPhotos": 3, "inventory": inventory, "device": device}, ctok, expected=204)
