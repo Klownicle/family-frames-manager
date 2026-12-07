@@ -28,3 +28,7 @@ permission windows. No firmware, private runtime state, diagnostics or photos ar
 ## Online-first 0.7.0
 
 3017 full-library cursor/order assertions, 16 new production-backed Android cache/selection lifecycle assertions, existing native policy/cache/hidden tests, 60 controller policy checks, 59 admin tests and production builds passed. Isolated HTTP integration passed 27 groups, including access to both assigned photos when the offline target is one. Signed APK retains the original signer. Manager deployment preserved the private environment, existing frame settings/assignments/releases and six Immich/proxy containers. Physical online/offline playback acceptance awaits installation of build35; USB was unavailable.
+
+## Today order 0.8.0
+
+19 controller Today assertions and 18 production-backed native Today assertions cover midnight/year/timezone/DST boundaries, chronology, empty days, stable offline retention and new-upload prefetch invalidation (including unchanged counts). Existing 3017 online cursor/order assertions, native policy/cache/hidden checks, 59 admin tests and production builds passed. Final isolated HTTP integration passed 28 groups. The APK retains the original signer. Manager deployment preserves settings, selections, releases, private environment and existing Immich services. Today mode has not been silently enabled on an existing frame; physical acceptance follows the owner approval/install workflow.

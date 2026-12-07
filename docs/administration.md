@@ -76,3 +76,7 @@ See [GitHub source, approval, pins and offline copies](github-releases.md). Impo
 ## Chipset and board
 
 Frame details include the chipset and board reported by Android 0.6.1 or later. Older clients show Not reported until upgraded. The pilot is Rockchip RK3326, RK30 / rk3326 S101 LCD101.
+
+## Today chronological playback
+
+Under Slideshow configuration, Photo order includes Today for frames running app0.8.0/build36 or later. Upgrade the app first; the option is disabled when a known older build is installed. Share Camera uploads, albums or direct photos as usual. Nothing is automatically shared. Today uses full capture date in the frame zone and preserves the main cache. See [Today setup and boundaries](today-playback.md).
