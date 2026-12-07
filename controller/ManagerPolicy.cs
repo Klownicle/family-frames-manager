@@ -24,6 +24,8 @@ public sealed record DeviceInformation
 {
     public string Manufacturer {get;init;}="";
     public string Model {get;init;}="";
+    public string Chipset {get;init;}="";
+    public string Board {get;init;}="";
     public string AndroidVersion {get;init;}="";
     public string Firmware {get;init;}="";
     public string Architecture {get;init;}="";
@@ -34,7 +36,7 @@ public sealed record DeviceInformation
     public long MemoryTotalBytes {get;init;}
     public void Validate()
     {
-        if(new[]{Manufacturer,Model,AndroidVersion,Firmware,Architecture}.Any(s=>s is null||s.Length>200||s.Any(char.IsControl)) ||
+        if(new[]{Manufacturer,Model,Chipset,Board,AndroidVersion,Firmware,Architecture}.Any(s=>s is null||s.Length>200||s.Any(char.IsControl)) ||
            ApiLevel is <1 or >1000 || ScreenWidth is <1 or >16384 || ScreenHeight is <1 or >16384 || DensityDpi is <1 or >3000 || MemoryTotalBytes<0)
             throw new ApiException(400,"Invalid device information.");
     }

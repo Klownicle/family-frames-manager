@@ -29,7 +29,7 @@ public sealed class GitHubReleaseMirror : BackgroundService
         if(!await gate.WaitAsync(0,ct))return Status;
         try{
             var config=store.Snapshot().ReleaseSource;config.Validate();if(!config.Enabled&&!manual)return Status;
-            if(Status.LastCheckedAt>now().AddMinutes(-1))return Status;
+            if(!manual&&Status.LastCheckedAt>now().AddMinutes(-1))return Status;
             status=status with{Checking=true,LastCheckedAt=now(),Imported=0,Discovered=0,Error=null};
             try{
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromMinutes(3));var token=deadline.Token;

@@ -10,7 +10,7 @@ public sealed class WeatherTimestampConverter : JsonConverter<DateTimeOffset> {
     public override DateTimeOffset Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)=>reader.TryGetDateTimeOffset(out var value)?value:throw new JsonException();
     public override void Write(Utf8JsonWriter writer,DateTimeOffset value,JsonSerializerOptions options)=>writer.WriteStringValue(value.UtcDateTime);
 }
-public sealed record WeatherResponse(bool Enabled,string LocationKey,WeatherReading? Reading,bool Stale,string Attribution="Weather data by Open-Meteo (CC BY 4.0)");
+public sealed record WeatherResponse(bool Enabled,string LocationKey,WeatherReading? Reading,bool Stale,string Attribution="Weather data by Open-Meteo (CC BY 4.0)",string? Error=null,int RetryAfterSeconds=0);
 
 /// <summary>Fixed upstream, no frame credentials. Coordinates are the explicitly saved pin.
 /// 15-minute shared cache, bounded entries/concurrency and retry budget; no request while disabled.</summary>
@@ -19,32 +19,37 @@ public sealed class WeatherService : IDisposable
     readonly HttpClient client;readonly Func<DateTimeOffset> now;readonly bool ownsClient;
     readonly object sync=new();readonly Dictionary<string,Entry> cache=[];readonly Queue<DateTimeOffset> requests=[],dayRequests=[];
     readonly SemaphoreSlim capacity=new(3);
-    sealed class Entry {public readonly SemaphoreSlim Gate=new(1);public WeatherReading? Reading;public DateTimeOffset Retry;public bool Failed;}
-    public WeatherService():this(new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(7)},()=>DateTimeOffset.UtcNow){ownsClient=true;}
+    sealed class Entry {public readonly SemaphoreSlim Gate=new(1);public WeatherReading? Reading;public DateTimeOffset Retry,LastAttempt;public bool Failed;public string? Error;}
+    public WeatherService():this(new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(10)},()=>DateTimeOffset.UtcNow){ownsClient=true;}
     public WeatherService(HttpClient client,Func<DateTimeOffset> now){this.client=client;this.now=now;}
     public static string Key(FrameSettings s)=>$"{s.WeatherLatitude.ToString("F4",CultureInfo.InvariantCulture)},{s.WeatherLongitude.ToString("F4",CultureInfo.InvariantCulture)}";
-    public async Task<WeatherResponse> Get(FrameSettings settings,CancellationToken ct)
+    public async Task<WeatherResponse> Get(FrameSettings settings,CancellationToken ct,bool refresh=false)
     {
         if(!settings.ShowWeather||!settings.WeatherLocationSet)return new(false,"",null,false);
         string key=Key(settings);Entry entry;
         lock(sync){if(!cache.TryGetValue(key,out entry!)){if(cache.Count>=128)cache.Remove(cache.MinBy(p=>p.Value.Retry).Key);cache[key]=entry=new();}}
         await entry.Gate.WaitAsync(ct);
         try{
+            if(refresh&&entry.LastAttempt<=now().AddSeconds(-10))entry.Retry=now();
             if(entry.Retry<=now()){
                 bool permitted;lock(sync){while(requests.TryPeek(out var at)&&at<now().AddMinutes(-1))requests.Dequeue();while(dayRequests.TryPeek(out var day)&&day<now().AddDays(-1))dayRequests.Dequeue();permitted=requests.Count<100&&dayRequests.Count<9000;if(permitted){requests.Enqueue(now());dayRequests.Enqueue(now());}}
-                entry.Retry=now().AddMinutes(5);entry.Failed=true;
+                entry.LastAttempt=now();entry.Retry=now().AddMinutes(1);entry.Failed=true;entry.Error=permitted?"The weather provider is temporarily unavailable.":"The weather request budget is temporarily exhausted.";
                 if(permitted){await capacity.WaitAsync(ct);try{
+                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(10));var token=deadline.Token;
                     string url="https://api.open-meteo.com/v1/forecast?latitude="+key.Split(',')[0]+"&longitude="+key.Split(',')[1]+"&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&timeformat=unixtime&temperature_unit=celsius&wind_speed_unit=kmh";
                     using var request=new HttpRequestMessage(HttpMethod.Get,url);request.Headers.UserAgent.ParseAdd("FamilyFrames/0.3 (+https://github.com/klownicle/family-frames-manager)");
-                    using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);response.EnsureSuccessStatusCode();
+                    using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);response.EnsureSuccessStatusCode();
                     // Bound before parsing even when the upstream omits Content-Length.
-                    using var stream=await response.Content.ReadAsStreamAsync(ct);using var bytes=new MemoryStream();byte[] chunk=new byte[4096];int read;
-                    while((read=await stream.ReadAsync(chunk,ct))>0){if(bytes.Length+read>65536)throw new HttpRequestException("Weather response too large.");bytes.Write(chunk,0,read);}
-                    using var json=JsonDocument.Parse(bytes.ToArray());entry.Reading=Parse(json.RootElement,now());entry.Retry=now().AddMinutes(15);entry.Failed=false;
-                }catch(Exception e)when(e is HttpRequestException or JsonException or InvalidOperationException or FormatException or KeyNotFoundException or TaskCanceledException){if(ct.IsCancellationRequested)throw;}finally{capacity.Release();}}
+                    using var stream=await response.Content.ReadAsStreamAsync(token);using var bytes=new MemoryStream();byte[] chunk=new byte[4096];int read;
+                    while((read=await stream.ReadAsync(chunk,token))>0){if(bytes.Length+read>65536)throw new HttpRequestException("Weather response too large.");bytes.Write(chunk,0,read);}
+                    using var json=JsonDocument.Parse(bytes.ToArray());entry.Reading=Parse(json.RootElement,now());entry.Retry=now().AddMinutes(15);entry.Failed=false;entry.Error=null;
+                }catch(HttpRequestException e){entry.Error=e.StatusCode is not null?$"The weather provider returned HTTP {(int)e.StatusCode}.":"Could not connect to the weather provider.";}
+                catch(OperationCanceledException){if(ct.IsCancellationRequested)throw;entry.Error="The weather provider request timed out.";}
+                catch(Exception e)when(e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException){entry.Error="The weather provider returned invalid or out-of-date data.";}
+                finally{capacity.Release();}}
             }
             var reading=entry.Reading;if(reading?.FetchedAt<now().AddHours(-6)||reading?.FetchedAt>now().AddMinutes(5))reading=null;
-            return new(true,key,entry.Failed?null:reading,entry.Failed||reading is not null&&reading.FetchedAt<now().AddMinutes(-30));
+            return new(true,key,entry.Failed?null:reading,entry.Failed||reading is not null&&reading.FetchedAt<now().AddMinutes(-30),Error:entry.Failed?entry.Error:null,RetryAfterSeconds:entry.Failed?(int)Math.Max(0,Math.Ceiling((entry.Retry-now()).TotalSeconds)):0);
         }finally{entry.Gate.Release();}
     }
     public static WeatherReading Parse(JsonElement root,DateTimeOffset at)

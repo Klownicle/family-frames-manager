@@ -83,10 +83,10 @@ app.Use(async (context, next) =>
 });
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
-app.MapGet("/api/frame/weather",async(HttpContext context,WeatherService weather,CancellationToken ct)=>{string id=(string)context.Items["frameId"]!;return Results.Ok(await weather.Get(store.Frame(id).Settings,ct));});
+app.MapGet("/api/frame/weather",async(HttpContext context,bool? refresh,WeatherService weather,CancellationToken ct)=>{string id=(string)context.Items["frameId"]!;return Results.Ok(await weather.Get(store.Frame(id).Settings,ct,refresh==true));});
 app.MapGet("/api/frame/locations",async(string? query,LocationSearchService locations,CancellationToken ct)=>Results.Ok(await locations.Search(query,ct)));
 app.MapGet("/api/admin/locations",async(string? query,LocationSearchService locations,CancellationToken ct)=>Results.Ok(await locations.Search(query,ct)));
-app.MapGet("/api/admin/frames/{id}/weather",async(string id,WeatherService weather,CancellationToken ct)=>Results.Ok(await weather.Get(store.Frame(Security.Id(id)).Settings,ct)));
+app.MapGet("/api/admin/frames/{id}/weather",async(string id,bool? refresh,WeatherService weather,CancellationToken ct)=>Results.Ok(await weather.Get(store.Frame(Security.Id(id)).Settings,ct,refresh==true)));
 app.MapPost("/api/admin/access-key", (ReplaceAdministratorKey request, HttpContext context) =>
 {
     var session = (AdministratorAccess.Session)context.Items["administrator"]!;
