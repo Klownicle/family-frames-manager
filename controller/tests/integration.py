@@ -145,6 +145,22 @@ def main():
         dad = request("POST", "/api/admin/frames", {"name": "Dad"}, token, expected=201)
         mid, did = mom["frame"]["id"], dad["frame"]["id"]
         mt, dt = mom["token"], dad["token"]
+        shared=request("GET","/api/frame/settings",bearer=mt)
+        request("POST","/api/frame/settings",{"changes":{"brightness":0},"expected":{"brightness":75}},token,expected=401)
+        request("POST","/api/frame/settings",{"changes":{"brightness":0},"expected":{"brightness":75}},mt,edge_value=None,expected=403)
+        zero=request("POST","/api/frame/settings",{"changes":{"brightness":0},"expected":{"brightness":75}},mt)
+        assert zero["settings"]["brightness"]==0 and zero["accepted"]==["brightness"]
+        assert request("GET","/api/admin/frames/"+mid,bearer=token)["settings"]["brightness"]==0
+        assert request("GET","/api/frame/settings",bearer=dt)["settings"]["brightness"]==75
+        again=request("POST","/api/frame/settings",{"changes":{"brightness":0},"expected":{"brightness":75}},mt)
+        assert again["configVersion"]==zero["configVersion"]
+        request("PATCH","/api/admin/frames/"+mid,{"settings":{"brightness":60}},token)
+        conflicted=request("POST","/api/frame/settings",{"changes":{"brightness":10,"volume":20},"expected":{"brightness":0,"volume":30}},mt)
+        assert conflicted["settings"]["brightness"]==60 and conflicted["settings"]["volume"]==20 and conflicted["conflicted"]==["brightness"]
+        request("POST","/api/frame/settings",{"changes":{"allowUnattendedRemote":True},"expected":{"allowUnattendedRemote":False}},mt,expected=400)
+        request("POST","/api/frame/settings",{"changes":{"brightness":101},"expected":{"brightness":60}},mt,expected=400)
+        request("POST","/api/frame/settings",{"changes":{"brightness":75,"volume":30},"expected":{"brightness":60,"volume":20}},mt)
+        checks.append("shared settings sync brightness zero back to management, isolate devices, require device/header auth, preserve newer per-field server edits, retry idempotently, and reject invalid or device-only fields")
         assert mom["frame"]["settings"]["fit"] == "cover"
         assert dad["frame"]["settings"]["fit"] == "cover"
         assert mom["frame"]["settings"]["cacheBudgetBytes"] == 512 * 1024**2
@@ -372,14 +388,14 @@ def main():
         request("DELETE", "/api/admin/frames/" + missing_fit, bearer=token, expected=204)
         checks.append("new frames and legacy missing fit default to Fill; explicit Fit survives unrelated patches, restart and migration")
         first_collection = request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
-        assert json.loads(state_path.read_text())["schemaVersion"] == 2
+        assert json.loads(state_path.read_text())["schemaVersion"] == 3
         if os.name != "nt":
             assert state_path.stat().st_mode & 0o777 == 0o600
         stop()
         start()
         assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"] == first_collection
         request("DELETE", "/api/admin/sources/" + DEFAULT_SOURCE, bearer=token, expected=409)
-        request("PATCH", "/api/admin/sources/" + DEFAULT_SOURCE, {"apiKey": "fixture-key-change-test"}, token, expected=400)
+        request("PATCH", "/api/admin/sources/" + DEFAULT_SOURCE, {"apiKey": "too-short"}, token, expected=400)
         checks.append("v1 state migrates to default source/schema2 without losing assignments; collection ID stable across restart; default source protected")
 
         # Real adapter exercised against an isolated mock of current Immich v3.3 APIs.
@@ -439,6 +455,8 @@ def main():
                     return
                 if self.path == "/api/albums":
                     self.send(200, [{"id": ALBUM1, "albumName": self.account + " album", "assetCount": 5}] + ([{"id": ALBUM2, "albumName": "Invalid page test", "assetCount": 1}, {"id": ALBUM3, "albumName": "Freshness test", "assetCount": 5}] + [{"id": album, "albumName": "Selection boundary", "assetCount": 0} for album in many_albums] if self.account == "default" else []))
+                elif self.path.startswith("/api/albums?assetId="):
+                    self.send(200, [{"id": ALBUM1, "albumName": "Christmas - 2024"}])
                 elif self.path.startswith("/api/albums/"):
                     # Current API intentionally has no assets property.
                     self.send(403 if self.account != "default" and self.path.endswith(ALBUM2) else 200, {"id": self.path.rsplit("/", 1)[1], "albumName": self.account + " album", "assetCount": 5})
@@ -479,6 +497,13 @@ def main():
                     payload = json.loads(chunks)
                 else:
                     payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "filter" in payload:
+                    assert payload["filter"]["type"] == {"eq": "IMAGE"}
+                    assert payload["filter"]["or"] == [{"originalPath": {"startsWith": "/data/library/"}}, {"originalPath": {"startsWith": "/data/upload/"}}]
+                    assert payload["filter"]["visibility"] == {"notIn": ["hidden", "locked"]}
+                    assert "albumIds" not in payload and "withDeleted" not in payload
+                    self.send(200, {"assets": {"items": [asset(PHOTO1, originalPath="/data/library/synthetic-user/photo.jpg")], "nextCursor": None}})
+                    return
                 assert payload["albumIds"] in [[ALBUM1], [ALBUM2], [ALBUM3]]
                 assert payload["type"] == "IMAGE" and payload["withDeleted"] is False
                 assert payload["isOffline"] is False
@@ -629,6 +654,61 @@ def main():
         request("DELETE", "/api/admin/sources/" + sid, bearer=token, expected=409)
         checks.append("two credential-scoped accounts with identical upstream IDs keep metadata/media/access caches isolated; invalid keys never persisted; API outputs redact keys")
 
+        managed = request("GET", "/api/admin/library/managed?sourceId="+DEFAULT_SOURCE,bearer=token)
+        assert len(managed)==1 and managed[0]["albumName"]=="Camera uploads"
+        combined = request("POST", "/api/admin/frames", {"name": "Combined libraries"}, token, expected=201)
+        cid, ctok = combined["frame"]["id"], combined["token"]
+        choices = [{"sourceId": DEFAULT_SOURCE, "albumIds": [ALBUM1], "photoIds": [], "managedUploads": False},
+                   {"sourceId": sid, "albumIds": [ALBUM1], "photoIds": [], "managedUploads": False}]
+        request("PUT", f"/api/admin/frames/{cid}/libraries", choices, mt, expected=401)
+        request("PUT", f"/api/admin/frames/{cid}/libraries", choices, token)
+        mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
+        assert mix["protocolVersion"] == 2 and len(mix["photos"]) == 3
+        assert len({p["id"] for p in mix["photos"]}) == 3 and {p["sourceId"] for p in mix["photos"]} == {DEFAULT_SOURCE, sid}
+        for photo in mix["photos"]:
+            assert request("GET", photo["imageUrl"], bearer=ctok, raw=True)[0] == (data if photo["sourceId"] == DEFAULT_SOURCE else data + b"other")
+        request("POST", "/api/frame/libraries", {"sourceId": DEFAULT_SOURCE, "enabled": False}, ft, expected=404)
+        request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": False}, ctok)
+        paused_mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
+        assert paused_mix["collectionId"] == mix["collectionId"] and len(paused_mix["photos"]) == 2
+        assert all(p["sourceId"] == DEFAULT_SOURCE for p in paused_mix["photos"])
+        request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": True}, ctok)
+        mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
+        assert len(mix["photos"]) == 3
+        inventory = {"collectionId": mix["collectionId"], "photoIds": [p["id"] for p in mix["photos"]]}
+        device = {"manufacturer": "Test", "model": "Synthetic frame", "androidVersion": "8.1", "firmware": "Fixture", "architecture": "armeabi-v7a", "apiLevel": 27, "screenWidth": 1280, "screenHeight": 800, "densityDpi": 160, "memoryTotalBytes": 1024**3}
+        request("POST", "/api/frame/heartbeat", {"cachedPhotos": 3, "inventory": inventory, "device": device}, ctok, expected=204)
+        reported = request("GET", f"/api/admin/frames/{cid}/cache", bearer=token)
+        assert reported["total"] == 3 and all(p["available"] for p in reported["items"])
+        assert request("GET", f"/api/admin/frames/{cid}", bearer=token)["heartbeat"]["device"]["model"] == "Synthetic frame"
+        request("GET", f"/api/admin/frames/{cid}/cache", bearer=ctok, expected=401)
+        cached_photo = mix["photos"][0]
+        assert request("GET", f"/api/admin/frames/{cid}/cache/{cached_photo['id']}/preview", bearer=token, raw=True)[0] == (data if cached_photo["sourceId"] == DEFAULT_SOURCE else data + b"other")
+        request("POST", f"/api/admin/frames/{cid}/cache/replace", {"collectionId": mix["collectionId"], "photoId": cached_photo["id"]}, token)
+        after_remove = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
+        assert len(after_remove["photos"]) == 2 and cached_photo["id"] not in {p["id"] for p in after_remove["photos"]}
+        request("POST", "/api/frame/heartbeat", {"inventory": {"collectionId": mix["collectionId"], "photoIds": [p["id"] for p in after_remove["photos"]]}}, ctok, expected=204)
+        assert request("GET", f"/api/admin/frames/{cid}/cache", bearer=token)["total"] == 2
+        request("PATCH", f"/api/admin/frames/{cid}", {"allowUnattendedRemote": True}, token, expected=400)
+        session = request("POST", f"/api/admin/frames/{cid}/remote", bearer=token)
+        rsid = session["sessionId"]
+        request("POST", f"/api/admin/frames/{cid}/remote/action", {"sessionId": rsid, "kind": "capture"}, token, expected=409)
+        assert request("GET", "/api/frame/remote", bearer=ctok)["session"]["status"] == "awaiting-approval"
+        request("POST", "/api/frame/remote/decision", {"sessionId": rsid, "approved": True}, ft, expected=404)
+        request("POST", "/api/frame/remote/decision", {"sessionId": rsid, "approved": True}, ctok, expected=204)
+        request("POST", f"/api/admin/frames/{cid}/remote/action", {"sessionId": rsid, "kind": "capture"}, token)
+        command = request("GET", "/api/frame/remote", bearer=ctok)["session"]["command"]
+        request("POST", f"/api/frame/remote/screen?sessionId={rsid}&commandId={command['id']}", data, ctok, expected=204)
+        screen = request("GET", f"/api/admin/frames/{cid}/remote", bearer=token)["session"]
+        assert request("GET", f"/api/admin/frames/{cid}/remote/image?sessionId={rsid}&screenshotId={screen['screenshotId']}", bearer=token, raw=True)[0] == data
+        request("POST", f"/api/admin/frames/{cid}/remote/action", {"sessionId": rsid, "kind": "tap", "screenshotId": screen["screenshotId"], "x": .5, "y": .5}, token)
+        tap = request("GET", "/api/frame/remote", bearer=ctok)["session"]["command"]
+        request("POST", "/api/frame/remote/ack", {"sessionId": rsid, "commandId": tap["id"], "success": True}, ctok, expected=204)
+        request("DELETE", f"/api/admin/frames/{cid}/remote?sessionId={rsid}", bearer=token, expected=204)
+        assert request("GET", "/api/frame/remote", bearer=ctok)["session"] is None
+        request("DELETE", f"/api/admin/frames/{cid}", bearer=token, expected=204)
+        checks.append("multi-library frames isolate colliding IDs and media credentials, preserve scope across device toggles, report hardware/cache inventory, queue replacements, and require device-approved bounded remote capture/tap sessions")
+
         request("PATCH", "/api/admin/sources/" + sid, {"apiKey": invalid_key}, token, expected=502)
         assert request("GET", "/api/frame/manifest", bearer=ft)["collectionId"] == other_manifest["collectionId"]
         # Keep an old-credential media request in flight during replacement. Its lease
@@ -686,6 +766,19 @@ def main():
         assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"] != collection_before
         assert all(secret not in (work / "server.log").read_text(errors="replace") for secret in source_secrets)
         checks.append("default environment key rotation invalidates collection across restart; logs contain no source/proxy secrets")
+
+        default_scope=request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
+        request("PATCH", "/api/admin/sources/"+DEFAULT_SOURCE,{"apiKey":invalid_key},token,expected=502)
+        assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]==default_scope
+        replacement_source=request("PATCH", "/api/admin/sources/"+DEFAULT_SOURCE,{"apiKey":api_key},token)
+        assert "apiKey" not in replacement_source and api_key not in json.dumps(replacement_source)
+        replaced_scope=request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]
+        assert replaced_scope!=default_scope
+        stop();env["Frame__ImmichApiKey"]=invalid_key;start()
+        assert request("GET", "/api/frame/manifest", bearer=mt)["collectionId"]==replaced_scope
+        assert request("GET", "/api/admin/health", bearer=token)["immichReachable"] is True
+        assert next(s for s in json.loads(state_path.read_text())["sources"] if s["id"]==DEFAULT_SOURCE)["apiKey"]==api_key
+        checks.append("default library API-key replacement validates before commit, preserves the prior key on failure, redacts outputs, rotates scope, and survives restart/environment bootstrap changes")
 
         # Administrator replacement is deliberately last: every earlier group
         # retains its independent bootstrap-login setup and device credentials.

@@ -98,14 +98,22 @@ var memoryFrame = frame with { AlbumIds=["memories"], PhotoIds=[], Settings=new(
 memoryFrame.Settings.Validate();
 var memoryPool = await CachePolicy.Eligible(memoryFrame,memories,default);
 var localJan1=Day(2).AddHours(2); // Jan 1, 21:00 in New York.
-var matching=memoryPool.Select(memoryFrame,"memories",localJan1);
+var matching=memoryPool.Select(memoryFrame,"memories",localJan1, legacyDaySelection:true);
 Check(matching.Length==2 && matching.All(p=>p.TakenAt!.Value.Month==1&&p.TakenAt.Value.Day==1), "On This Day uses the frame timezone and includes any capture year");
-Check(memoryPool.Select(memoryFrame,"memories",localJan1).SequenceEqual(matching), "Matching-day sample stays stable while polled");
-Check(memoryPool.Select(memoryFrame,"memories",Day(3).AddHours(12)).Length==4, "No matching dates falls back to all eligible days including unknown dates");
-Check(memoryPool.Select(memoryFrame,"memories",Day(2).AddHours(12)).Single().Id=="jan2", "New local day selects its matching photos without an assignment edit");
-Check(memoryPool.Select(memoryFrame with { Settings=memoryFrame.Settings with { MaxCachePhotos=1 } },"memories",localJan1).Length==1, "Matching-day selection respects the photo count limit");
+Check(memoryPool.Select(memoryFrame,"memories",localJan1, legacyDaySelection:true).SequenceEqual(matching), "Matching-day sample stays stable while polled");
+Check(memoryPool.Select(memoryFrame,"memories",Day(3).AddHours(12),legacyDaySelection:true).Length==4, "No matching dates falls back to all eligible days including unknown dates");
+Check(memoryPool.Select(memoryFrame,"memories",Day(2).AddHours(12),legacyDaySelection:true).Single().Id=="jan2", "New local day selects its matching photos without an assignment edit");
+Check(memoryPool.Select(memoryFrame with { Settings=memoryFrame.Settings with { MaxCachePhotos=1 } },"memories",localJan1, legacyDaySelection:true).Length==1, "Matching-day selection respects the photo count limit");
 var noJan1=memoryFrame with { HiddenCollectionId="memories", HiddenPhotos=new() { ["jan1-old"]=Day(1),["jan1-new"]=Day(1) } };
-Check(memoryPool.Select(noJan1,"memories",localJan1).Length==2, "Hidden matching-day photos cannot defeat any-day fallback or reappear");
+Check(memoryPool.Select(noJan1,"memories",localJan1, legacyDaySelection:true).Length==2, "Hidden matching-day photos cannot defeat any-day fallback or reappear");
+
+var baselinePool=memoryPool.Select(memoryFrame,"memories",localJan1);
+Check(baselinePool.Length==4,"Playback date mode does not replace the main cached pool");
+Check(memoryPool.Select(memoryFrame with {Settings=memoryFrame.Settings with{Order="shuffle"}},"memories",localJan1).SequenceEqual(baselinePool),"Switching date mode preserves random main sample");
+var supplemental=memoryPool.TodayBuffer(memoryFrame,"memories",[],localJan1);
+Check(supplemental.Length==2&&supplemental.All(p=>p.TakenAt!.Value.Day==1),"Supplemental online buffer contains only this-day matches");
+Check(memoryPool.TodayBuffer(memoryFrame,"memories",baselinePool,localJan1).Length==0,"Main cache matches are not downloaded into the supplemental buffer twice");
+Check(memoryPool.TodayBuffer(memoryFrame with{Settings=memoryFrame.Settings with{OnThisDayBufferPhotos=0}},"memories",[],localJan1).Length==0,"Zero-prefetch mode fetches no supplemental images");
 
 // Round-trip old persisted state without budget or assignment maps, and new state
 // with stamps, exercises real serializer defaults rather than mirroring constants.

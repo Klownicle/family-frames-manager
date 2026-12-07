@@ -69,9 +69,10 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
 var handler = new MockHandler(metadata, boxes);
 using var library = new ImmichLibrary(config, handler: handler);
 var photo = (await library.Photo(id, default))!;
+Check(photo.AlbumName=="Christmas - 2024","Individually selected photos retain their actual album membership");
 Check(photo.MediaRevision == version && photo.IsEdited == false, "Asset mapping binds metadata version without names");
 Check(await library.Focus(photo, default) == union, "Adapter reads anonymous focus under same source credentials");
-Check(handler.Calls.All(path => path == "/api/assets/" + id || path == "/api/faces?id=" + id), "No people/edit endpoints or modifying requests");
+Check(handler.Calls.All(path => path == "/api/assets/" + id || path == "/api/faces?id=" + id || path == "/api/albums?assetId=" + id), "No people/edit endpoints or modifying requests");
 Check(handler.Calls.Count(path => path.Contains("faces")) == 1, "One face request for enrichment");
 handler.Mode = "edit-during-faces"; Check(await library.Focus(photo, default) == null, "Edit appearing during face read discards hint");
 handler.Reset(); handler.Mode = "revert-during-faces"; Check(await library.Focus(photo, default) == null, "Same-shape edit/revert revision race discards hint");
@@ -160,6 +161,7 @@ sealed class MockHandler(JsonObject original, JsonArray faces) : HttpMessageHand
         if ((request.Method != HttpMethod.Get && request.RequestUri!.AbsolutePath != "/api/search/metadata") || request.RequestUri!.Host != "immich.invalid" || request.Headers.GetValues("x-api-key").Single() != "fixture-secret-key-123456789" || request.Headers.GetValues("x-test").Single() != "fixture-proxy-value" || request.Headers.Contains("Authorization")) throw new Exception("HTTP credential/origin/method boundary failed");
         string path = request.RequestUri.PathAndQuery; Calls.Add(path);
         HttpResponseMessage JsonResponse(JsonNode data) => new(HttpStatusCode.OK) { Content = new StringContent(data.ToJsonString(), Encoding.UTF8, "application/json") };
+        if (path.StartsWith("/api/albums?assetId=")) return Task.FromResult(JsonResponse(new JsonArray(new JsonObject { ["id"]="00000000-0000-0000-0000-000000000101", ["albumName"]="Christmas - 2024" })));
         if (path.StartsWith("/api/albums/")) return Task.FromResult(JsonResponse(new JsonObject { ["albumName"] = "Test" }));
         if (path == "/api/search/metadata") return Task.FromResult(JsonResponse(new JsonObject { ["assets"] = new JsonObject { ["items"] = new JsonArray(asset.DeepClone()), ["nextPage"] = null } }));
         if (path.Contains("/thumbnail?"))
