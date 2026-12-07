@@ -1,6 +1,8 @@
-# Issues and maintenance
+# Maintenance and support
 
-Issue reports are welcome. Pull requests are disabled; changes are maintained by the owner.
-Include product/version, device/Android version, expected/actual behavior and reproduction steps.
-Remove credentials, API/proxy tokens, setup codes, private photos, locations and runtime state
-from reports/screenshots. Source visibility does not grant a license; see NOTICE.md.
+This is an unsupported personal project created with AI. Issues and pull requests are
+disabled. The owner does not commit to answering questions, accepting requests, fixing
+bugs or providing installation assistance, maintenance or updates.
+
+You may use, modify and maintain your own copy under LICENSE. Read DISCLAIMER.md before
+using the software or following the instructions. Third-party licenses remain applicable.

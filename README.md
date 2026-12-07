@@ -1,5 +1,13 @@
 # Family Frames manager
 
+> **Personal AI-created project — no warranty or support.** Project-specific code and
+> documentation were created entirely with AI for the owner's personal use. Free to use
+> under the [MIT License](LICENSE). Software and instructions are provided **as is**;
+> correctness, completeness, functionality, compatibility and security are not guaranteed.
+> There is no obligation to provide assistance, maintenance, fixes or updates. Use at your
+> own risk; warranty and liability limitations apply to the extent permitted by law.
+> Read [the full usage and support disclaimer](DISCLAIMER.md). Third-party rights remain unchanged.
+
 A self-hosted admin website **and controller API** for multiple independent photo frames backed
 by an existing Immich server. Current packaged release: **0.6.1**. React/Vite frontend,
 ASP.NET Core/.NET 10 backend, separate Docker Compose project; no Immich database changes.
