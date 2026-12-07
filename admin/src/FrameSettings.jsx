@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { mergeSettings, settingsPatch } from './settingsDraft.js';
+import { OVERLAY_DEFAULTS } from './overlaySettings.js';
+import { GeographicSettings, ClockSettings } from './GeographicSettings.jsx';
 import { StorageSummary } from './StorageSummary.jsx';
 import { DEFAULT_CACHE_BUDGET, GIB, parseBudgetGiB, isCacheBudget } from './storage.js';
 
 export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
-  const initial = { ...defaults, ...frame.settings };
+  const initial = { ...OVERLAY_DEFAULTS,...defaults, ...frame.settings };
   const [name, setName] = useState(frame.name);
   const [settings, setSettings] = useState(initial);
   const [budgetGiB, setBudgetGiB] = useState(String((isCacheBudget(initial.cacheBudgetBytes) ? initial.cacheBudgetBytes : DEFAULT_CACHE_BUDGET) / GIB));
@@ -16,7 +18,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
   const change = (key, value) => { mark(key);setSettings(previous => ({ ...previous, [key]: value })); };
   const serverSignature=JSON.stringify(frame.settings);
   useEffect(()=>{
-    setSettings(previous=>mergeSettings({...defaults,...frame.settings},previous,dirty.current.keys()));
+    setSettings(previous=>mergeSettings({...OVERLAY_DEFAULTS,...defaults,...frame.settings},previous,dirty.current.keys()));
     if(!dirty.current.has('@name'))setName(frame.name);
     if(!dirty.current.has('cacheBudgetBytes'))setBudgetGiB(String((frame.settings.cacheBudgetBytes??DEFAULT_CACHE_BUDGET)/GIB));
   },[serverSignature,frame.name]);
@@ -35,7 +37,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
   return <form className="panel settings-panel" onSubmit={save}>
     <div className="section-heading"><div><h2>Make it feel just right.</h2><p>Shared settings sync with the frame when connected. Your unsaved edits stay in this form.</p></div><button className="primary" disabled={busy||!dirty.current.size}>{busy ? 'Saving…' : 'Save settings'}</button></div>
     <Notice>{error}</Notice><Notice type="success">{saved ? 'Settings saved for this frame.' : ''}</Notice>
-    <div className="settings-section"><div><h3>The everyday details</h3><p>Give the frame a name and set the pace.</p></div><div className="form-grid">
+    <div className="settings-section"><div><h3>Slideshow configuration</h3><p>Give the frame a name and set the pace.</p></div><div className="form-grid">
       <label>Frame name<input value={name} maxLength={80} required onChange={event => { mark('@name');setName(event.target.value); }}/></label>
       <label>Seconds per photo<input type="number" min="5" max="3600" required value={settings.intervalSeconds} onChange={event => change('intervalSeconds', Number(event.target.value))}/></label>
       <label>Photo order<select value={settings.order} onChange={event => change('order', event.target.value)}><option value="shuffle">Shuffle</option><option value="chronological">Chronological</option><option value="on-this-day">Photos On This Day (Mixed)</option></select></label>
@@ -53,6 +55,8 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice }) {
       <label>Time zone<input value={settings.timezone} required placeholder="America/New_York" onChange={event => change('timezone', event.target.value)}/></label>
       <div className="fine-print field-note">Use a time zone such as America/New_York. Set matching sleep and wake times to keep the slideshow on all day.</div>
     </div></div>
+    <GeographicSettings settings={settings} change={change} frame={frame} api={api}/>
+    <ClockSettings settings={settings} change={change}/>
     <div className="settings-section"><div><h3>Ready for offline days</h3><p>Choose how much space this frame can use for its saved photos.</p></div><div className="cache-settings-content">
       <div className="form-grid"><label>Photo cache limit (GiB)<input aria-describedby="cache-budget-help" type="number" min="0.0625" max="16" step="any" required value={budgetGiB} onChange={event => { mark('cacheBudgetBytes');setBudgetGiB(event.target.value); }}/></label>
         <label>Maximum cached photos<input type="number" min="1" max="1000" required value={settings.maxCachePhotos} onChange={event => change('maxCachePhotos', Number(event.target.value))}/></label></div>

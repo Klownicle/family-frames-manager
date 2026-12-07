@@ -25,7 +25,7 @@ export function RemoteFrameControl({ frame, api, Notice }) {
       {session.pending&&<p>Waiting for the frame to complete the action...</p>}{session.lastResult&&<p className="fine-print">{session.lastResult}</p>}
       {image?.sessionId===session.sessionId&&<div className="remote-frame-view"><img src={image.url} alt="Latest Family Frame screenshot; click a control when the frame is ready" style={{maxWidth:'100%',cursor:busy||session.pending?'wait':tapReady?'crosshair':'default'}} onClick={event=>{if(busy||session.pending||!tapReady)return;const rect=event.currentTarget.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return;action('tap',{screenshotId:image.screenshotId,x:Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))});}}/></div>}
       {image&&!busy&&!session.pending&&!tapReady&&<p className="fine-print">Previous screenshot shown. Capture a fresh screenshot to continue tapping.</p>}
-      <p className="fine-print">Only Family Frame screens can be operated. Connection setup and remote-support settings are protected. Screenshots remain temporary and are discarded on stop, expiry or controller restart.</p>
+      <p className="fine-print">Only the Family Frame app window is captured. Separate Android permission/system windows and some popups are not visible or operable here. Connection setup and remote-support settings are protected. Screenshots remain temporary and are discarded on stop, expiry or controller restart.</p>
     </>}
   </section>;
 }
