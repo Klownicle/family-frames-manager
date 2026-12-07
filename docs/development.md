@@ -13,19 +13,20 @@ dotnet run --project controller/tests/FocusTests.csproj
 dotnet run --project controller/tests/HiddenTests.csproj
 dotnet run --project controller/tests/AssignmentTests.csproj
 dotnet run --project controller/tests/AdministratorTests.csproj
+dotnet run --project controller/tests/SharedSettingsTests.csproj
 python controller/tests/integration.py --dotnet /absolute/path/to/dotnet
 ```
 
 Inspect admin/tests for executable policy `.mjs` files and synthetic browser fixture builders.
 Run `node --test admin/tests/admin-session.test.mjs admin/tests/assignment-limits.test.mjs
 admin/tests/photo-drafts.test.mjs admin/tests/release-download.test.mjs admin/tests/storage.test.mjs`
-as a single command. These are the five host policy suites (44 tests). Fixture
+as a single command. These are the current host policy suites (55 tests); include library-selections.test.mjs and settings-draft.test.mjs. Fixture
 builders write ignored local/ bundles and must be served only on loopback with synthetic data.
 Do not point tests at the production controller or use real credentials. The integration script
 starts its own isolated fake Immich/controller and writes private transient receipts under local/.
 
 `npm ci` uses the committed lockfile; do not replace it with an unpinned install when reproducing
-the snapshot. The manager version0.1.0 is the first packaged product release; it is distinct from
+the snapshot. The manager version0.2.2 is this packaged product release; it is distinct from
 the backend assembly's default version and the Android app's version. Update Docker image tags,
 VERSION and release metadata together for future manager versions.
 

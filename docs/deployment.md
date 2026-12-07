@@ -60,3 +60,9 @@ same named volume with ownership writable by the image's APP_UID, restore the pr
 then start and verify. Do not overwrite Immich volumes. An old snapshot can revive old frame tokens,
 admin-key generations and assignments; evaluate key/token rotation after recovery. Full catastrophe
 restore was not exercised in the pilot, so test your backup process on a separate isolated project.
+
+## Schema migration and rollback
+
+Current state schema3 migrates schemas1/2 and retains existing records. Back up state plus APK
+files together before upgrading. Older binaries reject schema3; rollback needs the matching
+pre-upgrade state and previous image, not an old image against the migrated data.

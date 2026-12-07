@@ -1,70 +1,79 @@
-# Administrator features, workflows and limits
+# Administrator workflows
 
-## Access key
+## Access and enrollment
 
-Sign in with the administrator access key. The browser keeps it only in memory, not localStorage
-or a durable cookie; refresh/sign-out requires re-entry. Access-key replacement asks for the current
-key and a new **32–512 printable ASCII character key without spaces**. Generate/copy/save the new
-key before replacement. The controller atomically persists a hash and generation. Future requests
-with the old key fail; an already authorized in-flight request may finish. After rotation, restart
-does not reactivate the environment bootstrap key. This is not a username/password or multi-admin
-role system. No actual production key was rotated during UI fixture tests.
+Use the trusted-LAN site and administrator access key. It stays in browser memory, so refresh
+or sign-out requires re-entry. Change access key requires the current key plus a new32–512
+printable ASCII character key without spaces. Save the new key privately first. The server
+persists its hash/generation atomically; future old-key requests fail and restart does not revive
+the environment bootstrap. An already-authorized in-flight request may finish.
 
-## Sources and family frame records
+Create a named frame record first. Connect a frame issues a one-use12-character setup code
+valid15minutes; enter it on the physical app. Enrollment saves a distinct frame token. Rotating
+that token requires re-enrollment. The edge header is additional authentication, not identity.
 
-A source is a restricted API key for a particular user on the configured Immich server. The key
-stays server-side. Create multiple sources to use different users' libraries; up to100 sources
-and100 frames are accepted. Keys can be replaced after validation. A used/default source cannot
-simply be deleted. API permissions do not grant access to another Immich user's private library.
+## Sources and assignments
 
-Create Mom and Dad as separate frame records with different names, settings and photo choices.
-They can initially use the same source; switch one record's source later as needed. Source changes
-isolate the frame's collection, cache and hidden-photo scope. The manager's photo assignments
-are its own sharing state; they do not create/modify Immich user accounts or native album shares.
+Photo libraries are restricted API identities for users on the existing Immich server. Add each
+with album.read, asset.read and asset.view; optional face.read supplies anonymous crop geometry.
+Keys stay server-side. Edit account can validate/replace every source key, including the default.
+Failure keeps the old key; a saved default key overrides the environment bootstrap across restart.
+There is no requirement for a new Immich account per frame. Up to100 sources and100 frames exist.
 
-Generate a one-use 12-character enrollment code with a **15-minute** expiry, enter it in the
-physical app, and keep the saved per-device token there. Rotating a frame token invalidates its
-future requests and requires re-enrollment. The shared edge header is not a replacement token.
+Attach multiple libraries to one frame. Albums appear with their source label. Retained sources
+keep assignments; removing a source removes only that source’s choices. The app can locally turn
+an attached source off. Selection/media/cache/hidden state is qualified by source, including colliding IDs.
 
-## Albums and individual photos
+Choose whole albums or individual photos. A checked album includes all current/future members;
+its individual checkboxes are inherited. Camera uploads is separately selectable and never shared
+automatically; browse it to choose individual managed photos or select the whole collection.
+This installation queries /data/library/ and /data/upload/ paths through Immich’s read-only API.
+It does not read Windows drives. Other installations must adapt these prefixes to their mounts.
+Only IMAGE assets are used. Enumeration is bounded to100,000 managed photos and25,000 per album.
+Unsupported pagination fails explicitly. Draft choices survive internal navigation, not browser refresh.
 
-Select up to **200 whole albums per frame** and **1,000 directly selected photos**. Whole-album
-selection visually selects all included photos and prevents redundant individual choices inside
-that album. Direct choices can be added separately; overlapping assets deduplicate. Save applies
-the draft to that frame/source. Drafts survive internal navigation in the same browser session,
-but refresh/sign-out loses unsaved drafts; an unload warning helps prevent accidental loss.
+Assignment budgets default to200 whole albums and1,000 direct photos across attached accounts.
+Releases lets an administrator adjust them up to5,000/20,000. They bound request/enumeration work
+independently of the device cache target (default500, range1–1,000). Raise cautiously.
 
-The photo cache count is a separate setting: default500, range1–1,000. Equal-weight seeded random
-sampling considers the union of all authorized assigned photos. An actual assignment change
-reshuffles the candidate set; unchanged/reordered assignments and display changes do not. Shared
-album contents are refreshed from Immich and new assets become eligible. Synchronization is polling
-and batched downloads, not an instant push contract. An offline frame cannot learn an unshare yet.
+## Settings and status
 
-## Per-frame settings and telemetry
+The settings form controls interval, order, On This Day weight/prefetch, Fit/Fill, album/date,
+brightness, volume, sleep, timezone and cache count/bytes. Device brightness, volume, interval,
+Fit/Fill, sleep and byte-budget edits now sync back, including while Settings pauses photo work.
+Offline edits queue durably. A newer same-field manager edit wins a reconnect conflict; unrelated
+fields can both apply. The open browser form refreshes untouched values and preserves unsaved
+edits. Save sends only edited fields. Local security/USB/Wi-Fi controls are not remote settings.
 
-Remote settings include photo interval, brightness, volume, Fit/Fill, album/date preferences,
-sleep window, timezone, photo order (including On This Day) and cache count/byte budget. Effective
-values are consumed at sync; selected local app overrides can apply until server settings change.
-On This Day searches the full assigned library by frame-local month/day before sampling; if no
-match exists, it uses the any-day shuffle fallback. No videos are included.
+Status includes last heartbeat, uptime, software, current photo, sleep, errors and data-filesystem
+storage plus model/manufacturer, Android/API, firmware, architecture, display/density and physical RAM.
+Online means seen within90seconds (heartbeat about30seconds), not proof of panel operation.
+Cached photos shows last reported inventory (main plus day-buffer files), scoped to the current
+collection. Previews come from Immich. X queues replacement for the next successful device sync;
+it neither deletes an original nor permanently hides it. Hidden Images remains app-only.
 
-The frame list/details report recent heartbeat, online status, app version, uptime, current photo,
-sleep/cache state, errors and available/coherent storage telemetry. Heartbeats are roughly every
-30 seconds; online means seen within90 seconds. Unknown telemetry displays as unknown rather
-than a fabricated zero. Storage is the data filesystem, not advertised raw flash capacity.
+The main random cache is stable across normal polls/order/date/display changes. Changed assignments
+resample the union and reuse overlapping files. On This Day supplements it with a bounded matching
+buffer and adaptive mix; see the multiple-library guide. Deletions/unshares reconcile when reachable,
+subject to25-second metadata caching. Offline devices cannot receive immediate erasure.
 
-Current hardware-detail limitation: the website identifies a frame by its controller record ID,
-name and software version. Full model, Android build, display and memory details are on the
-physical app's About page; they are not all shipped as remote hardware telemetry in this release.
-There are no remote Wi-Fi, ADB, power, manual clock or arbitrary shell controls. A heartbeat
-does not prove the physical display is working. Hidden Images preview/Unhide is on the app only,
-not a manager gallery. Cached Library replacement is likewise an app-local workflow.
+## Remote support
 
-## Releases and remote offers
+Start a session on the frame’s Remote support tab, then ask the owner to approve on the physical
+device. Capture a screenshot and click it to send a bounded tap. The previous screenshot remains
+until a replacement loads; stale/pending captures cannot be tapped. Controls remain visible during
+approved support. This controls Family Frame only, excluding connection/permission/support settings.
+There is no shell API or Android desktop stream. The owner may enable unattended approval locally;
+the server cannot do so. Visible Stop, three-minute expiry, four concurrent sessions,2MiB screenshots
+and20-second screenshot freshness bound the RAM-only support state.
 
-Upload a verified Family Frame APK (maximum64 MiB), inspect its metadata/hash, then assign it to
-the intended frame. The native app downloads/verifies it and offers a user-approved install.
-The site can download catalogued APK releases through an authenticated stream with size/hash
-checks; no public bearerless release link is exposed. A downloaded APK is not automatically installed.
-Launcher and Rethink updates are outside this protocol. There is no unattended fleet rollout,
-rollback automation or firmware-update channel. Keep release versions immutable.
+## Releases
+
+Upload a verified Family Frame APK (maximum64MiB), inspect version/hash and assign to a frame.
+The app verifies size/hash/package/increasing version/signer and requires user-approved installation.
+Download catalogued releases through the authenticated site. Startup checking can be automatic;
+installation is not. Launcher/Rethink/firmware updates are outside this channel.
+
+Retention defaults to latest5 releases, configurable1–100. Apply/upload prunes older unassigned
+entries/files; assigned older releases are protected and may exceed the limit. Already-open downloads
+retain their handle. Reapply after unassigning if immediate retirement is wanted.

@@ -9,7 +9,7 @@ Controller state/releases --> independent Docker named volume
 
 ASP.NET Core serves React's production assets and `/api` from one origin. Its JSON state store
 uses atomic replacement and concurrency guards, not a distributed database. This is a small
-family pilot. Photos and update downloads are authorized to the requesting frame/current source;
+family pilot. Photos and update downloads are authorized to the requesting frame/attached sources;
 arbitrary asset IDs, another frame's choices and obsolete collection scopes are rejected.
 The controller proxies authorized Immich image bytes; Immich API keys are never sent to devices.
 Anonymous optional face geometry guides cropping; names/biometric identities are not part of
@@ -37,16 +37,15 @@ Bootstrap configuration is not an instruction to overwrite existing state after 
 ## API orientation
 
 Read controller/Program.cs and models for exact JSON contracts. `/api/admin/*` requires the
-administrator bearer key. Routes cover health, sources, frame CRUD/settings/assignments,
+administrator bearer key. Routes cover health, sources, multi-library frame CRUD/settings/assignments, cache inventory/replacement, remote support, policies,
 enrollment-code generation, device-token rotation, releases and administrator-key replacement.
 `/api/enroll` requires a valid one-use code plus the configured device edge header. Device routes
 require their current bearer token and configured header. Device endpoints serve manifest/sync,
-photo bytes, heartbeat, hidden-state synchronization and assigned update metadata/bytes.
+photo bytes, heartbeat, hidden-state and shared-setting synchronization, remote support and assigned update metadata/bytes.
 Never use an administrator key as the frame token or an Immich key as either credential.
 
 JSON request size is limited (64 KiB except the APK release route); release uploads are64 MiB
-maximum. Current validation limits are100 frames,100 sources,200 album IDs and1,000 direct-photo
-IDs per frame, and cache target1–1,000. All limits are separate; a library can contain many more
+maximum. Current validation limits are100 frames,100 sources, configurable assignment budgets (defaults200 albums/1,000 direct photos, maxima5,000/20,000), and cache target1–1,000. All limits are separate; a library can contain many more
 assets than the cached count. Invalid/oversized lists return a validation error rather than being
 silently truncated. See the controller tests for inclusive boundary examples.
 
@@ -62,3 +61,11 @@ Logs are capped at the Docker layer. Persistent state and backup archives contai
 and photo references, so do not upload them with source or Releases. Controller backup is separate
 from Immich backup and Android signing-key backup. Source changes and token rotation cannot erase
 a frame's disconnected storage immediately. Treat photos already cached offline accordingly.
+
+## Shared settings protocol
+
+GET /api/frame/settings returns frameId, configVersion and authoritative settings. POST carries
+changes plus per-field expected base values. Only valid known shared fields are accepted. Current
+== desired acknowledges a retry; current == expected applies it; otherwise the field conflicts and
+the newer server value wins. Other fields can still apply. Native generation/version fences reject
+stale replies. Settings-only persistence preserves collection and cached selections.
