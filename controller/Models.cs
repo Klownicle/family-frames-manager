@@ -25,6 +25,7 @@ public sealed record FrameSettings
     public long CacheBudgetBytes { get; init; } = DefaultCacheBudgetBytes;
     public string Fit { get; init; } = "cover";
     public string Order { get; init; } = "shuffle";
+    public string AlternateLibraries { get; init; } = "off";
     public bool ShowWeather { get; init; }
     public bool WeatherLocationSet { get; init; }
     public double WeatherLatitude { get; init; }
@@ -41,6 +42,7 @@ public sealed record FrameSettings
 
     public void Validate()
     {
+        if(AlternateLibraries is not("off" or "daily" or "weekly" or "monthly"))throw new ApiException(400,"Choose Off, Daily, Weekly or Monthly for Alternate Libraries.");
         if(ClockPosition is not("left" or "right")||WeatherPosition is not("left" or "right"))throw new ApiException(400,"Choose left or right for the clock and weather positions.");
         if(!double.IsFinite(WeatherLatitude)||!double.IsFinite(WeatherLongitude)||WeatherLatitude is < -90 or >90||WeatherLongitude is < -180 or >180||WeatherUnits is not("fahrenheit" or "celsius")||WeatherTextSize is <14 or >40||ClockTextSize is <14 or >48||ClockFormat is not("full-12" or "full-24" or "compact-12" or "compact-24" or "time-12" or "time-24" or "date")||WeatherLocationName is null||WeatherLocationName.Length>60||WeatherLocationName.Any(char.IsControl))throw new ApiException(400,"Invalid geographic or on-screen clock setting.");
         if(ShowWeather&&!WeatherLocationSet)throw new ApiException(400,"Choose a weather location before showing weather.");
@@ -130,7 +132,7 @@ public sealed record Frame
     public string? EnrollmentHash { get; init; }
     public DateTimeOffset? EnrollmentExpiresAt { get; init; }
     public long ConfigVersion { get; init; } = 1;
-    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, ReleaseId, UpdatePinned, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
+    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, rotation = LibraryRotation.Describe(this), ReleaseId, UpdatePinned, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
 }
 public sealed record Source
 {

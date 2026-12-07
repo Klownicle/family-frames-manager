@@ -389,7 +389,7 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, HttpCont
     account.EnsureCurrent();
     Unchanged(context, store, frame);
     string revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { frame.ConfigVersion, account.Source.CollectionId, photos = outputPhotos, onThisDay=dayOutput, hiddenState, frame.Settings, update }, Security.Json))).ToLowerInvariant();
-    return Results.Ok(new { protocolVersion = protocol is >=3?3:2, frameId = frame.Id, collectionId = account.Source.CollectionId, frame.Name, frame.ConfigVersion, revision, frame.Settings, photos = outputPhotos, onThisDay = new {photos=dayOutput}, playback, libraries = account.Libraries(), hiddenState, update });
+    return Results.Ok(new { protocolVersion = protocol is >=3?3:2, frameId = frame.Id, collectionId = account.Source.CollectionId, frame.Name, frame.ConfigVersion, revision, frame.Settings, photos = outputPhotos, onThisDay = new {photos=dayOutput}, playback, rotation=LibraryRotation.Describe(frame), libraries = account.Libraries(), hiddenState, update });
 });
 app.MapPost("/api/frame/playback",async(OnlinePlaybackRequest request,HttpContext context)=>{
     var frame=Current(context,store);using var account=sources.AcquireFrame(frame);frame=account.Frame;

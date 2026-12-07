@@ -75,7 +75,7 @@ public sealed class FrameLibraryLease : IDisposable
         var lease = leases.FirstOrDefault(l => l.Source.Id == (photo.SourceId ?? Frame.SourceId));
         return lease is null ? null : service.GetOrQueue(Frame, lease.Source, photo with { Id = photo.OriginalId ?? photo.Id });
     }
-    public object[] Libraries() => leases.Select(l => (object)new { sourceId = l.Source.Id, name = l.Source.Name, enabled = !Frame.DisabledSourceIds.Contains(l.Source.Id) }).ToArray();
+    public object[] Libraries() => leases.Select(l => (object)new { sourceId = l.Source.Id, name = l.Source.Name, enabled = !Frame.DisabledSourceIds.Contains(l.Source.Id), participates = FrameLibraries.Selections(Frame).Any(s=>s.SourceId==l.Source.Id&&LibraryRotation.HasSharing(s)) }).ToArray();
     public void Dispose() { foreach (var lease in leases) lease.Dispose(); }
 
     private sealed class CombinedLibrary : IPhotoLibrary
