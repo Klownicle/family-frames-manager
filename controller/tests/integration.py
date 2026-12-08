@@ -161,6 +161,15 @@ def main():
         request("POST","/api/frame/settings",{"changes":{"brightness":101},"expected":{"brightness":60}},mt,expected=400)
         request("POST","/api/frame/settings",{"changes":{"brightness":75,"volume":30},"expected":{"brightness":60,"volume":20}},mt)
         checks.append("shared settings sync brightness zero back to management, isolate devices, require device/header auth, preserve newer per-field server edits, retry idempotently, and reject invalid or device-only fields")
+        assert request("GET", "/api/frame/settings", bearer=mt)["settings"]["sleepWakeMinutes"] == 1
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"sleepWakeMinutes": 2}}, token)
+        wake_duration = request("POST", "/api/frame/settings", {"changes": {"sleepWakeMinutes": 5}, "expected": {"sleepWakeMinutes": 2}}, mt)
+        assert wake_duration["accepted"] == ["sleepWakeMinutes"] and wake_duration["settings"]["sleepWakeMinutes"] == 5
+        assert request("GET", "/api/admin/frames/"+mid, bearer=token)["settings"]["sleepWakeMinutes"] == 5
+        assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["sleepWakeMinutes"] == 1
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"sleepWakeMinutes": 3}}, token, expected=400)
+        request("POST", "/api/frame/settings", {"changes": {"sleepWakeMinutes": 1}, "expected": {"sleepWakeMinutes": 5}}, mt)
+        checks.append("touch-wake duration defaults to one minute, synchronizes typed admin/device edits, isolates frames and rejects unsupported dropdown values")
         request("GET","/api/frame/weather",bearer=token,expected=401)
         request("GET","/api/frame/weather",bearer=mt,edge_value=None,expected=403)
         assert request("GET","/api/frame/weather",bearer=mt)["enabled"] is False
