@@ -1,7 +1,7 @@
 # Backlight sleep and touch wake
 
-App **0.10.0 / build38** replaces dimmed scheduled sleep with backlight power-off on
-the verified stock Rockchip frame. Manager **0.10.0** exposes the matching setting.
+App **0.10.1 / build39** provides backlight power-off sleep with the startup corrections
+described below. Manager **0.10.0** exposes the matching setting.
 
 ## Use
 
@@ -32,8 +32,9 @@ Settings after the temporary interval has expired returns to the scheduled sleep
 The stock PWM backlight driver exposes `/sys/class/backlight/backlight/bl_power`: 4 turns
 its power off and 0 restores it. This avoids the firmware's minimum brightness of20/255.
 No Android power-key, system suspend, shutdown, firmware write, network ADB or raw register
-operation is used. Only the verified API27/fingerprint/PWM driver/path combination is
-supported. Other hardware is left on with a diagnostic rather than given a fake black screen.
+operation is used. The helper checks the supported PWM driver, canonical control path,
+read/write access and current power state on API27 or later. There is no firmware-build
+allowlist. Unsupported controls are left untouched with a diagnostic.
 
 A root helper accepts only fixed Sleep/Wake messages through a private subprocess pipe.
 The app renews an eight-second lease. EOF (including app process death), invalid input,
@@ -64,3 +65,15 @@ The production Activity's complete scheduled sleep/touch/lifecycle flow still re
 owner acceptance after installation. No whole-device suspend, power savings measurement,
 overnight endurance or hard-power-loss claim is made. App0.10.0 is published for mirroring
 but deliberately remains **unapproved** on the owner's manager. Launcher unchanged.
+
+## 0.10.1 startup correction
+
+In 0.10.0, entering scheduled sleep could cancel the first decode while leaving the initial
+Set up this frame placeholder visible. Both frames retained their registrations and cached
+photos. Version0.10.1 initializes that screen from the saved login, rolls back the pending
+render/history on sleep and requests a first photo immediately on wake when none has rendered.
+
+The backlight firmware allowlist in0.10.0 also rejected Mom's compatible build. Version0.10.1
+uses capability checks instead. The actual hotfix helper passed explicit Wake, missed lease,
+EOF, invalid-command and stopped-helper recovery tests on Mom's connected device without
+installing the APK. The full Activity startup/wake acceptance test follows owner installation.

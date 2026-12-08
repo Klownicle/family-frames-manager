@@ -40,3 +40,7 @@ permission windows. No firmware, private runtime state, diagnostics or photos ar
 ## Backlight sleep 0.10.0
 
 24 native sleep/schedule/lease assertions, 14 controller duration/default/conflict assertions, 30 isolated HTTP integration groups, 59 admin tests and production builds passed. Browser checks saved numeric 30-minute and one-minute settings without unrelated edits. Actual hardware confirmed backlight-off with Android Awake and physical touch input. The final APK helper, loaded temporarily without installation, restored after explicit Wake, missed lease, pipe EOF, invalid input and guarded recovery after a forced helper stop. The original signer is retained. The complete production Activity flow requires owner acceptance after approval/install; no APK was approved or silently installed.
+
+## Sleep startup hotfix0.10.1
+
+Native policy suites passed, including28 sleep/capability checks and9 render-fence checks. The actual final helper passed explicit wake, lease expiry, EOF, invalid input and stopped-helper guarded restoration on Mom's device without installation. Saved login authenticated successfully, cache remained500, and registrations were preserved. Full Activity startup/wake acceptance follows owner approval/install. Firmware-build allowlists are removed.
