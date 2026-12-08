@@ -43,3 +43,5 @@ current files and SHA256SUMS; never bundle a live Docker volume or server enviro
 Run GitHubReleaseTests.csproj, WeatherTests.csproj and LocationSearchTests.csproj. Admin has59 tests; `node --test admin/tests/*.test.mjs` discovers them. Schema4 rollback requires its matching previous state backup.
 
 Run `dotnet run --project controller/tests/LibraryRotationTests.csproj` for the 0.9.0 calendar/source policy. Manager 0.9.0 is the current packaged release.
+
+Run `dotnet run --project controller/tests/SleepSettingsTests.csproj` for duration/default/conflict checks. Manager 0.10.0 is the current packaged release.

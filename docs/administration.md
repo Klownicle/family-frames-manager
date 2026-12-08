@@ -84,3 +84,7 @@ Under Slideshow configuration, Photo order includes Today for frames running app
 ## Alternate Libraries
 
 Under Slideshow configuration, choose Off, Daily, Weekly or Monthly after installing app0.9.0/build37. The manager shows the active library and next boundary, and disables the interval choices for known older apps. Sharing remains separately configured; empty active libraries do not fall back to a different account. See [rotation and cache details](alternate-libraries.md).
+
+## Touch-wake duration
+
+Comfort & quiet includes Touch-wake duration: 1 minute (default), 2, 5, 10, 15 or 30 minutes. It synchronizes with Display & sound in app0.10.0 or later. Existing sleep hours remain in effect. The app pauses playback and turns off the supported backlight during sleep. See [hardware behavior and restoration](backlight-sleep.md).
