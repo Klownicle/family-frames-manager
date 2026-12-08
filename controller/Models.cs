@@ -16,6 +16,7 @@ public sealed record FrameSettings
     public int Volume { get; init; } = 30;
     public string SleepStart { get; init; } = "22:00";
     public string SleepEnd { get; init; } = "07:00";
+    public int SleepWakeMinutes {get;init;} = 1;
     public string Timezone { get; init; } = "America/New_York";
     public bool ShowDate { get; init; } = true;
     public bool ShowAlbum { get; init; } = true;
@@ -42,6 +43,7 @@ public sealed record FrameSettings
 
     public void Validate()
     {
+        if(SleepWakeMinutes is not(1 or 2 or 5 or 10 or 15 or 30))throw new ApiException(400,"Choose a touch-wake duration of 1, 2, 5, 10, 15 or 30 minutes.");
         if(AlternateLibraries is not("off" or "daily" or "weekly" or "monthly"))throw new ApiException(400,"Choose Off, Daily, Weekly or Monthly for Alternate Libraries.");
         if(ClockPosition is not("left" or "right")||WeatherPosition is not("left" or "right"))throw new ApiException(400,"Choose left or right for the clock and weather positions.");
         if(!double.IsFinite(WeatherLatitude)||!double.IsFinite(WeatherLongitude)||WeatherLatitude is < -90 or >90||WeatherLongitude is < -180 or >180||WeatherUnits is not("fahrenheit" or "celsius")||WeatherTextSize is <14 or >40||ClockTextSize is <14 or >48||ClockFormat is not("full-12" or "full-24" or "compact-12" or "compact-24" or "time-12" or "time-24" or "date")||WeatherLocationName is null||WeatherLocationName.Length>60||WeatherLocationName.Any(char.IsControl))throw new ApiException(400,"Invalid geographic or on-screen clock setting.");
