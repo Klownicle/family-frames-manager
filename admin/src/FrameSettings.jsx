@@ -18,7 +18,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
   const change = (key, value) => { mark(key);setSettings(previous => ({ ...previous, [key]: value })); };
   const serverSignature=JSON.stringify(frame.settings);
   useEffect(()=>{
-    setSettings(previous=>mergeSettings({alternateLibraries:'off',...OVERLAY_DEFAULTS,...defaults,...frame.settings},previous,dirty.current.keys()));
+    setSettings(previous=>mergeSettings({alternateLibraries:'off',sleepWakeMinutes:1,...OVERLAY_DEFAULTS,...defaults,...frame.settings},previous,dirty.current.keys()));
     if(!dirty.current.has('@name'))setName(frame.name);
     if(!dirty.current.has('cacheBudgetBytes'))setBudgetGiB(String((frame.settings.cacheBudgetBytes??DEFAULT_CACHE_BUDGET)/GIB));
   },[serverSignature,frame.name]);
@@ -51,6 +51,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
     <div className="settings-section"><div><h3>Comfort & quiet</h3><p>Choose the right brightness and a daily rest.</p></div><div className="form-grid">
       <label>Brightness <span className="range-value">{settings.brightness}%</span><input type="range" min="0" max="100" value={settings.brightness} onChange={event => change('brightness', Number(event.target.value))}/></label>
       <label>Volume <span className="range-value">{settings.volume}%</span><input type="range" min="0" max="100" value={settings.volume} onChange={event => change('volume', Number(event.target.value))}/></label>
+      <label>Touch-wake duration<select value={settings.sleepWakeMinutes??1} onChange={event=>change('sleepWakeMinutes',Number(event.target.value))}>{[1,2,5,10,15,30].map(minutes=><option key={minutes} value={minutes}>{minutes} {minutes===1?'minute':'minutes'}</option>)}</select><small>App 0.10.0 or later: tap during scheduled backlight sleep to wake temporarily, then return to sleep. Default: 1 minute.</small></label>
       <label>Sleep from<input type="time" required value={settings.sleepStart} onChange={event => change('sleepStart', event.target.value)}/></label>
       <label>Wake at<input type="time" required value={settings.sleepEnd} onChange={event => change('sleepEnd', event.target.value)}/></label>
       <label>Time zone<input value={settings.timezone} required placeholder="America/New_York" onChange={event => change('timezone', event.target.value)}/></label>
