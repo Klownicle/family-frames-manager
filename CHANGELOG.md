@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.10.1/code39 - 2026-12-07
+
+- Fix the misleading Set up this frame placeholder when a registered frame starts during sleep and its first photo render is cancelled. Initialize the screen from the saved login and request the first photo immediately on wake.
+- Restore the displayed-photo cursor and history when sleep cancels a pending render, instead of retaining a never-displayed selection.
+- Remove the backlight firmware-build allowlist. Check the supported PWM driver, canonical control path, access and current state. Verify the actual release helper on Mom's frame while preserving its saved connection and cache.
+- Manager 0.10.0 and launcher 0.5.0 remain unchanged. Publish the hotfix APK pending owner approval.
+
 ## Android 0.10.0/code38 / manager 0.10.0 - 2026-12-07
 
 - Replace dimmed/full-screen-black scheduled sleep with verified hardware backlight-off sleep. Android remains awake; slideshow advancement, gestures and pending renders pause.
