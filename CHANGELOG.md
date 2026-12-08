@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.10.0/code38 / manager 0.10.0 - 2026-12-07
+
+- Replace dimmed/full-screen-black scheduled sleep with verified hardware backlight-off sleep. Android remains awake; slideshow advancement, gestures and pending renders pause.
+- Consume a sleeping-screen touch to wake temporarily. Return to sleep after one minute by default, with a shared Display & sound / manager dropdown for 1, 2, 5, 10, 15 or 30 minutes. Scheduled morning wake remains active.
+- Add a fixed-command, hardware-pinned root helper with an eight-second renewable lease, pipe-close restoration and exclusive ownership. Leaving the app or losing its process restores backlight power. Unsupported controls leave the display on with a diagnostic.
+- Preserve brightness, registration, sharing, VPN lockdown and existing sleep hours. Publish build38 pending owner approval; do not install or approve it automatically.
+
 ## Android 0.9.0/code37 / manager 0.9.0 - 2026-12-07
 
 - Add Alternate Libraries (Off, Daily, Weekly, Monthly) under Slideshow configuration in the app and manager. Play one enabled, shared library per calendar period in the frame's time zone.
