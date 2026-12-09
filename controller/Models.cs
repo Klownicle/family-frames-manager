@@ -17,6 +17,11 @@ public sealed record FrameSettings
     public string SleepStart { get; init; } = "22:00";
     public string SleepEnd { get; init; } = "07:00";
     public int SleepWakeMinutes {get;init;} = 1;
+    public bool SimulatedDimmingEnabled {get;init;}
+    public int SimulatedDimmingHours {get;init;} = 3;
+    public bool DimmingReturnEnabled {get;init;} = true;
+    public int DimmingReturnMinutes {get;init;} = 15;
+    public string PhotoAlignment {get;init;} = "bottom";
     public string Timezone { get; init; } = "America/New_York";
     public bool ShowDate { get; init; } = true;
     public bool ShowAlbum { get; init; } = true;
@@ -43,6 +48,7 @@ public sealed record FrameSettings
 
     public void Validate()
     {
+        if(SimulatedDimmingHours is <1 or >6||DimmingReturnMinutes is <1 or >60||PhotoAlignment is not("top" or "bottom"))throw new ApiException(400,"Choose 1-6 dimming hours, 1-60 return minutes, and Top or Bottom image alignment.");
         if(SleepWakeMinutes is not(1 or 2 or 5 or 10 or 15 or 30))throw new ApiException(400,"Choose a touch-wake duration of 1, 2, 5, 10, 15 or 30 minutes.");
         if(AlternateLibraries is not("off" or "daily" or "weekly" or "monthly"))throw new ApiException(400,"Choose Off, Daily, Weekly or Monthly for Alternate Libraries.");
         if(ClockPosition is not("left" or "right")||WeatherPosition is not("left" or "right"))throw new ApiException(400,"Choose left or right for the clock and weather positions.");
@@ -60,6 +66,7 @@ public sealed record FrameSettings
 
 public sealed record Heartbeat
 {
+    public DimmingTelemetry? Dimming {get;init;}
     public long UptimeSeconds { get; init; }
     public string AppVersion { get; init; } = "unknown";
     public int VersionCode { get; init; }
@@ -83,6 +90,7 @@ public sealed record Heartbeat
 
     public void Validate()
     {
+        Dimming?.Validate();
         if (UptimeSeconds < 0 || VersionCode < 0 || CachedPhotos is < 0 or > 1000 || FreeBytes < 0 || AppVersion is null || AppVersion.Length > 80 || (Error?.Length ?? 0) > 300 || (CurrentPhotoId?.Length ?? 0) > 80)
             throw new ApiException(400, "Invalid heartbeat.");
         if((WeatherError?.Length??0)>300)throw new ApiException(400,"Invalid weather status.");
@@ -100,6 +108,11 @@ public sealed record Heartbeat
             StorageAvailableBytes is long free && PhotoBytes is long cached && PhotoStagingBytes is long staging && staging > total - free - cached))
             throw new ApiException(400, "Inconsistent storage telemetry.");
     }
+}
+
+public sealed record DimmingTelemetry(string Phase,double Percent,int Brightness,string Status)
+{
+    public void Validate(){if(Phase is not("off" or "waiting" or "no-schedule" or "dimming" or "override" or "cancelled" or "sleeping")||!double.IsFinite(Percent)||Percent is <0 or >100||Brightness is <0 or >100||Status is null||Status.Length>240||Status.Any(char.IsControl))throw new ApiException(400,"Invalid dimming status.");}
 }
 
 public sealed record Frame

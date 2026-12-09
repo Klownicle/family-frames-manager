@@ -247,7 +247,7 @@ app.MapPut("/api/admin/frames/{id}/libraries", async (string id, LibrarySelectio
         if(old.ConfigVersion!=prior.ConfigVersion || generations.Any(p=>!db.Sources.Any(s=>s.Id==p.Key&&s.CollectionId==p.Value)))throw new ApiException(409,"Frame or library changed; refresh and retry.");
         bool changed=FrameLibraries.Signature(FrameLibraries.Selections(old))!=FrameLibraries.Signature(normalized);
         var next=old with {Libraries=normalized.ToArray(), SourceId=normalized[0].SourceId, AlbumIds=normalized[0].AlbumIds,PhotoIds=normalized[0].PhotoIds,
-            DisabledSourceIds=old.DisabledSourceIds.Where(source=>normalized.Any(l=>l.SourceId==source)).ToArray(),
+            DisabledSourceIds=FrameLibraries.KeepOneEnabled(normalized,old.DisabledSourceIds),
             CacheSelectionSeed=changed?Security.Token():old.CacheSelectionSeed,CacheSkippedPhotos=changed?[]:old.CacheSkippedPhotos,ConfigVersion=old.ConfigVersion+1};
         string collection=FrameLibraries.Collection(next,db);if(FrameLibraries.Collection(old,db)!=collection)next=HiddenPolicy.Reset(next,collection);
         return db.Frames[i]=next;
@@ -259,6 +259,7 @@ app.MapPost("/api/frame/libraries",(LibraryPreferenceRequest request,HttpContext
         if(!Security.Equal(current.TokenHash,(string)context.Items["tokenHash"]!))throw new ApiException(401,"Device authentication required.");
         if(!FrameLibraries.Contains(current,sourceId))throw new ApiException(404,"Library is not attached to this frame.");
         var disabled=current.DisabledSourceIds.ToHashSet();if(request.Enabled)disabled.Remove(sourceId);else disabled.Add(sourceId);
+        if(FrameLibraries.Selections(current).All(s=>disabled.Contains(s.SourceId)))throw new ApiException(409,"At least one library must stay enabled.");
         return current with {Libraries=FrameLibraries.Selections(current),DisabledSourceIds=disabled.Order().ToArray(),ConfigVersion=current.ConfigVersion+1};
     });return Results.Ok(new {updated.DisabledSourceIds});
 });

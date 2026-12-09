@@ -17,6 +17,7 @@ public static class FrameLibraries
     public static LibrarySelection[] Selections(Frame frame) => frame.Libraries ??
         [new LibrarySelection { SourceId = frame.SourceId, AlbumIds = frame.AlbumIds, PhotoIds = frame.PhotoIds }];
     public static bool Contains(Frame frame, string sourceId) => Selections(frame).Any(s => s.SourceId == sourceId);
+    public static string[] KeepOneEnabled(IEnumerable<LibrarySelection> selections,IEnumerable<string> disabled){var ids=selections.Select(s=>s.SourceId).ToArray();var set=disabled.Where(ids.Contains).ToHashSet();if(ids.Length>0&&ids.All(set.Contains))set.Remove(ids[0]);return set.Order(StringComparer.Ordinal).ToArray();}
     public static string ScopedId(string sourceId, string id) => new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("family-frame-source-v1\0" + sourceId + "\0" + id)).AsSpan(0, 16)).ToString();
     public static string Collection(Frame frame, Database db)
     {

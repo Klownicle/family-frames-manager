@@ -23,6 +23,7 @@ public sealed class StateStore
         if (state.SchemaVersion < 4) state = state with { SchemaVersion = 4 };
         if (!state.Sources.Any(s => s.Id == Source.DefaultId)) state.Sources.Add(new Source { Id = Source.DefaultId });
         if (state.Frames.Any(f => FrameLibraries.Selections(f).Any(selection => !state.Sources.Any(s => s.Id == selection.SourceId)))) throw new InvalidDataException("Frame references an unavailable source account");
+        for(int i=0;i<state.Frames.Count;i++){var frame=state.Frames[i];var enabled=FrameLibraries.KeepOneEnabled(FrameLibraries.Selections(frame),frame.DisabledSourceIds);if(!enabled.SequenceEqual(frame.DisabledSourceIds))state.Frames[i]=frame with{DisabledSourceIds=enabled,ConfigVersion=frame.ConfigVersion+1};}
     }
 
     public Database Snapshot() { lock (gate) return Clone(state); }
