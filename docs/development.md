@@ -45,3 +45,5 @@ Run GitHubReleaseTests.csproj, WeatherTests.csproj and LocationSearchTests.cspro
 Run `dotnet run --project controller/tests/LibraryRotationTests.csproj` for the 0.9.0 calendar/source policy. Manager 0.9.0 is the current packaged release.
 
 Run `dotnet run --project controller/tests/SleepSettingsTests.csproj` for duration/default/conflict checks. Manager 0.10.0 is the current packaged release.
+
+Run `dotnet run --project controller/tests/DisplayControlsTests.csproj` for dimming/default/sync/telemetry/library checks. Manager0.11.0 is the current packaged release.

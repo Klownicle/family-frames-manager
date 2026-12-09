@@ -44,3 +44,7 @@ permission windows. No firmware, private runtime state, diagnostics or photos ar
 ## Sleep startup hotfix0.10.1
 
 Native policy suites passed, including28 sleep/capability checks and9 render-fence checks. The actual final helper passed explicit wake, lease expiry, EOF, invalid input and stopped-helper guarded restoration on Mom's device without installation. Saved login authenticated successfully, cache remained500, and registrations were preserved. Full Activity startup/wake acceptance follows owner approval/install. Firmware-build allowlists are removed.
+
+## Display controls0.11.0
+
+152 new native dimming/startup/baseline/manual-override/library assertions, 18 pinch/pan assertions, existing native cache/policy suites, 25 controller display checks, 31 isolated HTTP integration groups and 59 admin tests passed. Production builds and browser settings synchronization checks passed. The original APK signer is retained. Final physical UI/gesture/evening-to-morning acceptance follows owner approval/install; no APK was approved or installed. See [behavior and validation](display-controls.md).

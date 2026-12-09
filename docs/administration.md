@@ -88,3 +88,7 @@ Under Slideshow configuration, choose Off, Daily, Weekly or Monthly after instal
 ## Touch-wake duration
 
 Comfort & quiet includes Touch-wake duration: 1 minute (default), 2, 5, 10, 15 or 30 minutes. It synchronizes with Display & sound in app0.10.0 or later. Existing sleep hours remain in effect. The app pauses playback and turns off the supported backlight during sleep. See [hardware behavior and restoration](backlight-sleep.md).
+
+## Display controls0.11.0
+
+Configure simulated dimming (Off by default), 1–6 hour window, manual return On/Off and 1–60 minute delay. Device-reported simulation progress is shown separately from normal brightness. Image alignment supports Bottom (default) and Top. At least one attached library remains enabled. Requires app0.11.0. See [settings and restoration behavior](display-controls.md).
