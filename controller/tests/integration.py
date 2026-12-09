@@ -170,6 +170,21 @@ def main():
         request("PATCH", "/api/admin/frames/"+mid, {"settings": {"sleepWakeMinutes": 3}}, token, expected=400)
         request("POST", "/api/frame/settings", {"changes": {"sleepWakeMinutes": 1}, "expected": {"sleepWakeMinutes": 5}}, mt)
         checks.append("touch-wake duration defaults to one minute, synchronizes typed admin/device edits, isolates frames and rejects unsupported dropdown values")
+        display_defaults = request("GET", "/api/frame/settings", bearer=mt)["settings"]
+        assert display_defaults["simulatedDimmingEnabled"] is False and display_defaults["photoAlignment"] == "bottom"
+        display_patch = {"simulatedDimmingEnabled": True, "simulatedDimmingHours": 2, "dimmingReturnEnabled": False, "dimmingReturnMinutes": 60, "photoAlignment": "top"}
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": display_patch}, token)
+        assert all(request("GET", "/api/frame/settings", bearer=mt)["settings"][key] == value for key,value in display_patch.items())
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"simulatedDimmingHours": 7}}, token, expected=400)
+        reset_display = {key: display_defaults[key] for key in display_patch}
+        result = request("POST", "/api/frame/settings", {"changes": reset_display, "expected": display_patch}, mt)
+        assert set(result["accepted"]) == set(display_patch) and result["settings"]["brightness"] == display_defaults["brightness"]
+        report = {"phase": "dimming", "percent": 50, "brightness": 35, "status": "Simulation 50% complete"}
+        request("POST", "/api/frame/heartbeat", {"dimming": report}, mt, expected=204)
+        assert request("GET", "/api/admin/frames/"+mid, bearer=token)["heartbeat"]["dimming"] == report
+        request("POST", "/api/frame/heartbeat", {"dimming": dict(report,percent=101)}, mt, expected=400)
+        assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["simulatedDimmingEnabled"] is False
+        checks.append("dimming and alignment defaults/settings sync without changing normal brightness, report bounded progress, isolate devices and reject invalid durations/status")
         request("GET","/api/frame/weather",bearer=token,expected=401)
         request("GET","/api/frame/weather",bearer=mt,edge_value=None,expected=403)
         assert request("GET","/api/frame/weather",bearer=mt)["enabled"] is False
@@ -737,6 +752,8 @@ def main():
         paused_mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
         assert paused_mix["collectionId"] == mix["collectionId"] and len(paused_mix["photos"]) == 2
         assert all(p["sourceId"] == DEFAULT_SOURCE for p in paused_mix["photos"])
+        request("POST", "/api/frame/libraries", {"sourceId": DEFAULT_SOURCE, "enabled": False}, ctok, expected=409)
+        assert request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)["photos"] == paused_mix["photos"]
         request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": True}, ctok)
         mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
         assert len(mix["photos"]) == 3
