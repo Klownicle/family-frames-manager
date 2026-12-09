@@ -1,5 +1,12 @@
 # Changelog
 
+## Android 0.11.0/code40 / manager 0.11.0 - 2026-12-09
+
+- Add simulated pre-sleep dimming, Off by default, with a 1–6 hour linear fade, immediate mid-window/startup catch-up, persistent manual hold or daily cancellation, and original-brightness restoration for wake. Report progress locally and to management.
+- Add Top/Bottom initial Fill alignment and vertical dragging of cropped photos while retaining face protection, pinch zoom and horizontal navigation.
+- Move local library switches into a Libraries submenu with a return button; keep the main slideshow page compact and require at least one enabled library locally and server-side.
+- Synchronize the new settings through the manager without changing existing defaults, enrollment or sharing. Publish build40 pending owner approval. See DISPLAY_CONTROLS_GUIDE.md for behavior and validation.
+
 ## Android 0.10.1/code39 - 2026-12-07
 
 - Fix the misleading Set up this frame placeholder when a registered frame starts during sleep and its first photo render is cancelled. Initialize the screen from the saved login and request the first photo immediately on wake.
