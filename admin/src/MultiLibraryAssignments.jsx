@@ -7,6 +7,9 @@ export function MultiLibraryAssignments({ frame, sources, api, onUpdate, compone
   useEffect(()=>{const abort=new AbortController();api('/api/admin/policy',{signal:abort.signal}).then(setLimits).catch(()=>{});return()=>abort.abort();},[api]);
   const view = useMemo(() => assignmentView(frame), [frame]);
   const membership = selectionsFor(frame).map(s => s.sourceId).sort().join(',');
+  const libraries = useMemo(() => selectionsFor(frame).map(selection => ({ id: selection.sourceId,
+    name: sources.find(source => source.id === selection.sourceId)?.name || 'Photo library' }))
+    .sort((a, b) => a.name.localeCompare(b.name)), [membership, sources]);
   const combinedApi = useCallback(async (path, options = {}) => {
     const url = new URL(path, 'https://frame.invalid');
     if (url.pathname === '/api/admin/library/albums') {
@@ -16,8 +19,8 @@ export function MultiLibraryAssignments({ frame, sources, api, onUpdate, compone
           if (options.signal?.aborted) throw new DOMException('Canceled', 'AbortError');
           const source = queue.shift(), name = sources.find(s => s.id === source)?.name || 'Photo library';
           const albums = await api(`/api/admin/library/albums?sourceId=${encodeURIComponent(source)}`, options);
-          results.push(...albums.map(album => ({ ...album, id: qualified(source, album.id), name: `${album.name} · ${name}` })),
-            { id: qualified(source, MANAGED), name: `Camera uploads · ${name}`, assetCount: null });
+          results.push(...albums.map(album => ({ ...album, sourceId: source, id: qualified(source, album.id), name: `${album.name} · ${name}` })),
+            { id: qualified(source, MANAGED), sourceId: source, name: `Camera uploads · ${name}`, assetCount: null });
         }
       }
       await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
@@ -39,5 +42,5 @@ export function MultiLibraryAssignments({ frame, sources, api, onUpdate, compone
     }
     throw Error('Unsupported combined-library operation.');
   }, [api, frame.id, membership, sources]);
-  return <PhotoAssignments key={`${frame.id}:${membership}`} frame={view} api={combinedApi} onUpdate={updated => onUpdate(updated.actualFrame)} components={components} drafts={drafts} limits={limits}/>;
+  return <PhotoAssignments key={`${frame.id}:${membership}`} frame={view} libraries={libraries} api={combinedApi} onUpdate={updated => onUpdate(updated.actualFrame)} components={components} drafts={drafts} limits={limits}/>;
 }

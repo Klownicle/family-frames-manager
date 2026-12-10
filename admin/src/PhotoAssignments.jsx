@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sourceIdFor } from './PhotoAccounts.jsx';
+import { initialBrowseLibrary, albumsForBrowse } from './albumBrowsing.js';
 import { MAX_ALBUM_ASSIGNMENTS, MAX_DIRECT_PHOTO_ASSIGNMENTS, assignmentLimitError, toggleAssignment, isCameraUploads, countAlbumAssignments, toggleAlbumAssignment } from './assignmentLimits.js';
 
 const encode = encodeURIComponent;
 
-export function PhotoAssignments({ frame, api, onUpdate, components, drafts, limits = {} }) {
+export function PhotoAssignments({ frame, libraries, api, onUpdate, components, drafts, limits = {} }) {
   const { Icon, Notice, Empty, Thumbnail } = components;
   const maxAlbums=limits.maxAlbumAssignments??MAX_ALBUM_ASSIGNMENTS, maxPhotos=limits.maxPhotoAssignments??MAX_DIRECT_PHOTO_ASSIGNMENTS;
   const sourceId = sourceIdFor(frame);
+  const libraryOptions = libraries ?? [{ id: sourceId, name: 'Photo library' }];
+  const [browseLibrary, setBrowseLibrary] = useState(() => initialBrowseLibrary(libraryOptions));
   const [albums, setAlbums] = useState([]);
   const [browseId, setBrowseId] = useState('');
   const initialChoices = useRef(drafts?.read(frame) || frame);
@@ -36,7 +39,7 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts, lim
   useEffect(() => {
     const abort = new AbortController();
     api(`/api/admin/library/albums?sourceId=${encode(sourceId)}`, { signal: abort.signal })
-      .then(value => { if (!abort.signal.aborted) setAlbums(value); })
+      .then(value => { if (!abort.signal.aborted) setAlbums(value.map(album => ({ ...album, sourceId: album.sourceId || sourceId }))); })
       .catch(cause => { if (!abort.signal.aborted) setError(cause.message); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
@@ -85,6 +88,8 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts, lim
   const albumLimitReached = countAlbumAssignments(albumIds) >= maxAlbums;
   const photoLimitReached = photoIds.length >= maxPhotos;
   const limitError = assignmentLimitError(albumIds, photoIds, limits);
+  const visibleAlbums = albumsForBrowse(albums, browseLibrary, filter);
+  const searching = Boolean(filter.trim());
 
   function refreshPreviews() {
     // Invalidate synchronously so even a promise that settles before React's
@@ -134,8 +139,13 @@ export function PhotoAssignments({ frame, api, onUpdate, components, drafts, lim
     <p className="selection-help" id="assignment-limits">Choose up to {maxAlbums.toLocaleString('en-US')} whole albums and {maxPhotos.toLocaleString('en-US')} individual photos per frame. Photos included through an album do not use individual choices. {albumLimitReached ? 'Album limit reached: uncheck an album before adding another. ' : ''}{photoLimitReached ? 'Direct-photo limit reached: remove an individual choice before adding another. ' : ''}These selection limits are separate from the frame’s storage limit.</p>
     {loading ? <div className="loading">Loading your albums…</div> : !albums.length ? <Empty title="Your albums will appear here.">Connect the controller to your Immich account, then create or share an album in Immich.</Empty> : <div className="library-browser">
       <aside className="album-list">
+        <label className="search-label">Library<select value={browseLibrary} onChange={event => { setBrowseLibrary(event.target.value); setBrowseId(''); setPage(0); }}>
+          {libraryOptions.length !== 1 && <option value="" disabled>Select a library…</option>}
+          {libraryOptions.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}
+        </select></label>
         <label className="search-label">Find an album<input type="search" placeholder="Search albums…" value={filter} onChange={event => setFilter(event.target.value)}/></label>
-        <div className="album-list-items">{albums.filter(album => album.name.toLowerCase().includes(filter.toLowerCase())).map(album => <div key={album.id} className={`album-row ${browseId === album.id ? 'selected' : ''}`}>
+        <p className="fine-print">{searching ? 'Search results from all libraries attached to this frame.' : 'Browse one library, or search across all libraries attached to this frame.'}</p>
+        <div className="album-list-items">{!searching && !browseLibrary ? <p className="fine-print">Select a library above to view its albums.</p> : !visibleAlbums.length ? <p className="fine-print">{searching ? 'No albums match this search.' : 'No albums in this library.'}</p> : visibleAlbums.map(album => <div key={album.id} className={`album-row ${browseId === album.id ? 'selected' : ''}`}>
           <input type="checkbox" aria-label={`Share entire album ${album.name}`} aria-describedby="assignment-limits" checked={albumIds.includes(album.id)} disabled={busy || (albumLimitReached && !isCameraUploads(album.id) && !albumIds.includes(album.id))} onChange={() => toggleAlbum(album.id)}/>
           <button onClick={() => browseAlbum(album.id)}><strong>{album.name}</strong><small>{album.assetCount ?? '—'} items in Immich</small></button><Icon name="arrow" size={16}/>
         </div>)}</div>
