@@ -1,5 +1,11 @@
 # Changelog
 
+## Manager 0.11.1 - 2026-12-10
+
+- Add a Library dropdown in Photos & albums. Require a selection when multiple libraries are attached; automatically load the sole library.
+- Keep album search global across all attached libraries, regardless of the dropdown. Clearing search restores the selected library scope. Preserve assignments and drafts while switching libraries; show Camera uploads only for the browsed library unless searching globally.
+- Add four filtering regression tests and a synthetic browser fixture. All 63 admin tests and production build pass. Browser checks cover required selection, global search, preserved cross-library saves and automatic single-library loading. Android 0.11.0 and launcher 0.5.0 remain unchanged.
+
 ## Android 0.11.0/code40 / manager 0.11.0 - 2026-12-09
 
 - Add simulated pre-sleep dimming, Off by default, with a 1–6 hour linear fade, immediate mid-window/startup catch-up, persistent manual hold or daily cancellation, and original-brightness restoration for wake. Report progress locally and to management.

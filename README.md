@@ -9,7 +9,7 @@
 > Read [the full usage and support disclaimer](DISCLAIMER.md). Third-party rights remain unchanged.
 
 A self-hosted admin website **and controller API** for multiple independent photo frames backed
-by an existing Immich server. Current packaged release: **0.11.0**. React/Vite frontend,
+by an existing Immich server. Current packaged release: **0.11.1**. React/Vite frontend,
 ASP.NET Core/.NET 10 backend, separate Docker Compose project; no Immich database changes.
 
 Mom and Dad can share one read-only Immich source account with different assigned albums/photos.
@@ -51,3 +51,5 @@ Actual current admin interface with synthetic demonstration data. These are scre
 * [Backlight-off sleep and configurable touch wake](docs/backlight-sleep.md)
 
 * [Scheduled dimming, brightness restoration, photo alignment and library controls](docs/display-controls.md)
+
+* [Library browsing and global album search](docs/library-browser.md)
