@@ -48,3 +48,7 @@ Native policy suites passed, including28 sleep/capability checks and9 render-fen
 ## Display controls0.11.0
 
 152 new native dimming/startup/baseline/manual-override/library assertions, 18 pinch/pan assertions, existing native cache/policy suites, 25 controller display checks, 31 isolated HTTP integration groups and 59 admin tests passed. Production builds and browser settings synchronization checks passed. The original APK signer is retained. Final physical UI/gesture/evening-to-morning acceptance follows owner approval/install; no APK was approved or installed. See [behavior and validation](display-controls.md).
+
+## Library browsing0.11.1
+
+All63 admin tests and production build passed. Browser checks verified explicit multi-library selection, global search, single-library auto-loading and preserved cross-library saves with colliding upstream IDs. See [the synthetic checks and behavior](library-browser.md). No device build or firmware change.

@@ -92,3 +92,7 @@ Comfort & quiet includes Touch-wake duration: 1 minute (default), 2, 5, 10, 15 o
 ## Display controls0.11.0
 
 Configure simulated dimming (Off by default), 1–6 hour window, manual return On/Off and 1–60 minute delay. Device-reported simulation progress is shown separately from normal brightness. Image alignment supports Bottom (default) and Top. At least one attached library remains enabled. Requires app0.11.0. See [settings and restoration behavior](display-controls.md).
+
+## Library browsing0.11.1
+
+Photos & albums requires an explicit library choice when multiple libraries are attached, and auto-loads a sole library. Search spans all attached libraries even when a different one is selected. Clearing search restores the selected library scope. Switching preserves all sharing choices. See [the browsing guide](library-browser.md).

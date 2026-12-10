@@ -47,3 +47,5 @@ Run `dotnet run --project controller/tests/LibraryRotationTests.csproj` for the 
 Run `dotnet run --project controller/tests/SleepSettingsTests.csproj` for duration/default/conflict checks. Manager 0.10.0 is the current packaged release.
 
 Run `dotnet run --project controller/tests/DisplayControlsTests.csproj` for dimming/default/sync/telemetry/library checks. Manager0.11.0 is the current packaged release.
+
+Manager0.11.1 adds `album-browsing.test.mjs` and `build-library-browse-fixture.mjs`. Run `node --test admin/tests/*.test.mjs` (63 tests). Serve the generated synthetic fixture on loopback to verify multi/single-library browsing and saved choices.
