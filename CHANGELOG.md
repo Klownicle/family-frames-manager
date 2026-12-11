@@ -5,7 +5,7 @@
 - Remove per-library Photo Order from the manager and device Libraries page; retain Image Alignment and Photo Fit in two compact columns. Keep one atomic Save libraries action.
 - Use the main Photo Order across the eligible mixed or calendar-selected library pool, online and offline. Retire weighted source lanes and old per-library order fields without changing the main order, sharing, primary cache selection or presentation overrides.
 - Normalize legacy saved/client order fields, including older expected maps, cached manifests and offline outgoing settings. Preserve real presentation conflicts and the original APK signer.
-- Local admin/native/controller policy tests and signed build pass. Live integration/deployment and physical acceptance are recorded in SECONDARY_CACHE_AND_LIBRARIES.md. APK stays pending owner approval.
+- Local admin/native/controller policy tests and signed build pass. All37 integration groups, manager deployment/preservation and live browser checks pass. Physical acceptance follows owner installation; see SECONDARY_CACHE_AND_LIBRARIES.md. APK stays pending owner approval.
 
 ## Android0.13.0/code43 / manager0.13.0 - 2026-12-11
 
