@@ -71,6 +71,7 @@ Local checks passed:66 admin tests/build; native policy/cache host suites includ
 
 
 
+
 ## Two-tier offline playback0.14.0
 
-Local checks passed:66 admin tests/build; native policy/cache host suites including14 presentation/global-order/legacy/restart and25 offline two-tier assertions;16 controller presentation/compatibility/persistence assertions,16 secondary-cache assertions and .NET build. All76 core source hashes match the original-signer APK. The37 HTTP integration groups and deployment/browser checks are pending. No APK approval or installation was performed; physical-frame acceptance follows owner installation. Host image adapters are synthetic.
+Local checks passed:66 admin tests/build; native policy/cache host suites including14 presentation/global-order/legacy/restart and25 offline two-tier assertions;16 controller presentation/compatibility/persistence assertions,16 secondary-cache assertions and .NET build. All76 core source hashes match the original-signer APK. All37 HTTP integration groups, independent manager deployment/preservation and live browser checks passed. Obsolete library-order fields were intentionally retired; sharing, presentation/main settings, releases, private environment and six existing Immich/network containers were preserved. Browser checks confirmed two side-by-side presentation dropdowns, no per-library Photo Order, the main order retained, one Save libraries action, Refresh draft preservation and test-draft discard without a live save. No APK approval or installation was performed; physical-frame acceptance follows owner installation. Host image adapters are synthetic.
