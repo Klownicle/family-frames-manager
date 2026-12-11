@@ -17,7 +17,7 @@ window.fetch=async(path,options={})=>{
  if(p==='/api/admin/library/albums')return json([{id:'00000000-0000-0000-0000-000000000101',name:'Shared memories',assetCount:1}]);
  if(p==='/api/admin/library/photos'||p==='/api/admin/library/managed')return json([{id:'00000000-0000-0000-0000-000000000201',albumName:'Shared memories',takenAt:'2024-12-07T12:00:00Z'}]);
  if(p==='/api/admin/frames/synthetic-frame/libraries'){
-  frame={...frame,libraries:JSON.parse(options.body)};window.fixture.saves.push(frame.libraries);return json(frame);
+  const change=JSON.parse(options.body);frame={...frame,libraries:Array.isArray(change)?change:change.libraries,settings:{...frame.settings,...(!Array.isArray(change)&&change.libraryOverrides?{libraryOverrides:change.libraryOverrides}:{})}};window.fixture.saves.push(frame.libraries);return json(frame);
  }
  if(p==='/api/admin/frames/synthetic-frame'&&options.method==='PATCH'){const patch=JSON.parse(options.body);frame={...frame,...patch,settings:{...frame.settings,...patch.settings}};return json(frame);}
  if(p==='/api/admin/frames/synthetic-frame/cache')return json({stale:false,reportedAt:new Date().toISOString(),total:2,collectionId:'synthetic-collection',items:[{id:'cached-one',available:false,albumName:'Shared memories',sourceName:'Family archive'},{id:'cached-two',available:false,albumName:'Shared memories',sourceName:'Scanned memories'}]});
