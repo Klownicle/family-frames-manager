@@ -186,14 +186,14 @@ def main():
         request("POST", "/api/frame/heartbeat", {"dimming": dict(report,percent=101)}, mt, expected=400)
         assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["simulatedDimmingEnabled"] is False
         checks.append("dimming and alignment defaults/settings sync without changing normal brightness, report bounded progress, isolate devices and reject invalid durations/status")
-        overrides = {DEFAULT_SOURCE: {"order": "chronological", "alignment": "top", "fit": "contain"}}
-        changed_overrides = request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": overrides}, "expected": {"libraryOverrides": {}}}, mt)
+        overrides = {DEFAULT_SOURCE: {"alignment": "top", "fit": "contain"}}
+        changed_overrides = request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": {DEFAULT_SOURCE: dict(overrides[DEFAULT_SOURCE], order="chronological")}}, "expected": {"libraryOverrides": {}}}, mt)
         assert changed_overrides["accepted"] == ["libraryOverrides"]
         assert request("GET", "/api/admin/frames/"+mid, bearer=token)["settings"]["libraryOverrides"] == overrides
         assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["libraryOverrides"] == {}
-        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"libraryOverrides": {DEFAULT_SOURCE: {"order": "today"}}}}, token, expected=400)
-        request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": {}}, "expected": {"libraryOverrides": overrides}}, mt)
-        checks.append("per-library overrides synchronize typed source-scoped values, preserve main settings, isolate frames and reject unsupported orders")
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"libraryOverrides": {DEFAULT_SOURCE: {"fit": "stretch"}}}}, token, expected=400)
+        request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": {}}, "expected": {"libraryOverrides": {DEFAULT_SOURCE: dict(overrides[DEFAULT_SOURCE], order="chronological")}}}, mt)
+        checks.append("presentation overrides discard legacy order fields, synchronize legacy expected values, preserve main settings, isolate frames and reject unsupported fit")
         request("GET","/api/frame/weather",bearer=token,expected=401)
         request("GET","/api/frame/weather",bearer=mt,edge_value=None,expected=403)
         assert request("GET","/api/frame/weather",bearer=mt)["enabled"] is False
@@ -775,13 +775,13 @@ def main():
         assert len({p["id"] for p in mix["photos"]}) == 3 and {p["sourceId"] for p in mix["photos"]} == {DEFAULT_SOURCE, sid}
         for photo in mix["photos"]:
             assert request("GET", photo["imageUrl"], bearer=ctok, raw=True)[0] == (data if photo["sourceId"] == DEFAULT_SOURCE else data + b"other")
-        scoped_overrides={DEFAULT_SOURCE:{"order":"chronological","alignment":"top","fit":"contain"},sid:{"order":"shuffle","alignment":"default","fit":"default"}}
+        scoped_overrides={DEFAULT_SOURCE:{"alignment":"top","fit":"contain"},sid:{"alignment":"default","fit":"default"}}
         request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"libraryOverrides":scoped_overrides}}, token)
         scoped_manifest=request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)
-        assert {library["sourceId"] for library in scoped_manifest["playback"]["libraries"]} == {DEFAULT_SOURCE,sid}
+        assert "libraries" not in scoped_manifest["playback"], "Playback has one global order, without per-library cursor lanes"
         request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"order":"today"}}, token)
         override_today=request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)
-        assert override_today["playback"]["total"] == 3, "Both explicit library orders override the main Today restriction"
+        assert override_today["playback"]["total"] == 0, "Presentation overrides cannot bypass the main Today restriction"
         assert {p["id"] for p in override_today["photos"]} == {p["id"] for p in mix["photos"]}, "Overrides do not resample the primary cache"
         request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"order":"shuffle"}}, token)
         scoped_cursor={"collectionId":scoped_manifest["collectionId"],"scope":scoped_manifest["playback"]["scope"],"seed":"c"*32,"sourceId":sid}
@@ -790,12 +790,12 @@ def main():
         request("PUT", f"/api/admin/frames/{cid}/libraries", choices, token)
         assert request("GET", "/api/admin/frames/"+cid,bearer=token)["settings"]["libraryOverrides"] == scoped_overrides
         request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"libraryOverrides":{}}}, token)
-        checks.append("mixed-source playback scopes each library cursor and album reassignment preserves slideshow overrides")
+        checks.append("mixed-source playback uses global Photo Order, validates optional source scope and preserves presentation overrides")
         atomic = request("POST", "/api/admin/frames", {"name":"Atomic library settings"}, token, expected=201)
         aid, atok = atomic["frame"]["id"], atomic["token"]
         before_atomic = request("GET", "/api/admin/frames/"+aid, bearer=token)
         atomic_version = request("GET", "/api/frame/manifest?protocol=3", bearer=atok)["configVersion"]
-        invalid_atomic = {"libraries":choices,"libraryOverrides":{DEFAULT_SOURCE:{"order":"unsupported"}}}
+        invalid_atomic = {"libraries":choices,"libraryOverrides":{DEFAULT_SOURCE:{"alignment":"unsupported"}}}
         request("PUT", f"/api/admin/frames/{aid}/libraries", invalid_atomic, token, expected=400)
         unchanged_atomic = request("GET", "/api/admin/frames/"+aid, bearer=token)
         assert unchanged_atomic["libraries"] == before_atomic["libraries"] and unchanged_atomic["settings"] == before_atomic["settings"]
