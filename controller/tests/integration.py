@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -622,7 +623,13 @@ def main():
                     self.send(200, {"assets": {"items": [asset(PHOTO2)], "nextPage": None}})
                 else:
                     raise AssertionError("Unexpected pagination")
-        upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockImmich)
+        class MockServer(http.server.ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                # The client deliberately cancels pooled upstream requests in these tests.
+                if not isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+                    super().handle_error(request, client_address)
+
+        upstream = MockServer(("127.0.0.1", 0), MockImmich)
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
         env.update({"Frame__Mode": "Immich", "Frame__ImmichUrl": "http://127.0.0.1:" + str(upstream.server_port), "Frame__ImmichApiKey": api_key, "Frame__AllowImmichHttp": "true", "Frame__ImmichHeaders__x-test-proxy": source_header})
         start()
@@ -784,6 +791,42 @@ def main():
         assert request("GET", "/api/admin/frames/"+cid,bearer=token)["settings"]["libraryOverrides"] == scoped_overrides
         request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"libraryOverrides":{}}}, token)
         checks.append("mixed-source playback scopes each library cursor and album reassignment preserves slideshow overrides")
+        atomic = request("POST", "/api/admin/frames", {"name":"Atomic library settings"}, token, expected=201)
+        aid, atok = atomic["frame"]["id"], atomic["token"]
+        before_atomic = request("GET", "/api/admin/frames/"+aid, bearer=token)
+        atomic_version = request("GET", "/api/frame/manifest?protocol=3", bearer=atok)["configVersion"]
+        invalid_atomic = {"libraries":choices,"libraryOverrides":{DEFAULT_SOURCE:{"order":"unsupported"}}}
+        request("PUT", f"/api/admin/frames/{aid}/libraries", invalid_atomic, token, expected=400)
+        unchanged_atomic = request("GET", "/api/admin/frames/"+aid, bearer=token)
+        assert unchanged_atomic["libraries"] == before_atomic["libraries"] and unchanged_atomic["settings"] == before_atomic["settings"]
+        assert request("GET", "/api/frame/manifest?protocol=3", bearer=atok)["configVersion"] == atomic_version
+        atomic_saved = request("PUT", f"/api/admin/frames/{aid}/libraries", {"libraries":choices,"libraryOverrides":scoped_overrides}, token)
+        assert atomic_saved["libraries"] == choices and atomic_saved["settings"]["libraryOverrides"] == scoped_overrides
+        assert request("GET", "/api/frame/manifest?protocol=3", bearer=atok)["configVersion"] == atomic_version+1
+        request("PUT", f"/api/admin/frames/{aid}/libraries", {"libraries":choices,"libraryOverrides":{"00000000-0000-0000-0000-000000000099":{}}}, token, expected=400)
+        request("PUT", f"/api/admin/frames/{aid}/libraries", {"libraries":[],"libraryOverrides":{}}, token, expected=400)
+        assert request("GET", "/api/admin/frames/"+aid, bearer=token)["settings"]["libraryOverrides"] == scoped_overrides
+        checks.append("one atomic library save applies attachments and overrides together; invalid settings or foreign sources leave both unchanged; legacy array saves remain compatible")
+        all_cached = request("GET", "/api/frame/manifest?protocol=3", bearer=atok)
+        all_cached_ids = {p["id"] for p in all_cached["photos"]}
+        request("PATCH", f"/api/admin/frames/{aid}", {"settings":{"order":"today","libraryOverrides":{},"alternateLibraries":"daily"}}, token)
+        request("POST", "/api/frame/libraries", {"sourceId":sid,"enabled":False}, atok)
+        retained_offline = request("GET", "/api/frame/manifest?protocol=3&secondary="+",".join(sorted(all_cached_ids)), bearer=atok)["playback"]
+        assert {p["id"] for p in retained_offline["secondaryRetained"]} == all_cached_ids, "Inactive/date-filtered sources lost still-assigned secondary metadata"
+        assert {p["sourceId"] for p in retained_offline["secondaryRetained"]} == {DEFAULT_SOURCE,sid}
+        disabled_photo = next(p for p in all_cached["photos"] if p["sourceId"]==sid)
+        request("GET", disabled_photo["imageUrl"], bearer=atok, expected=404)
+        assert all("takenAt" in p and "albumName" in p and "imageUrl" not in p for p in retained_offline["secondaryRetained"])
+        narrowed = [dict(choice, albumIds=[] if choice["sourceId"]==sid else choice["albumIds"]) for choice in choices]
+        request("PUT", f"/api/admin/frames/{aid}/libraries", {"libraries":narrowed,"libraryOverrides":{}}, token)
+        revoked_offline = request("GET", "/api/frame/manifest?protocol=3&secondary="+",".join(sorted(all_cached_ids)), bearer=atok)["playback"]
+        assert all(p["sourceId"]==DEFAULT_SOURCE for p in revoked_offline["secondaryRetained"]) and len(revoked_offline["secondaryRetained"])==2
+        checks.append("secondary offline metadata retains assigned inactive/date-filtered libraries, includes source/caption/capture date, and removes unshared photos without changing online eligibility")
+        # This fixture owns an attachment to sid, even after its albums are unshared.
+        # Release it before later source-deletion checks exercise the last real fixture.
+        request("DELETE", f"/api/admin/frames/{aid}", bearer=token, expected=204)
+        request("GET", f"/api/admin/frames/{aid}", bearer=token, expected=404)
+
         request("POST", "/api/frame/libraries", {"sourceId": DEFAULT_SOURCE, "enabled": False}, ft, expected=404)
         request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": False}, ctok)
         paused_mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
