@@ -4,7 +4,7 @@ services:
     build:
       context: ..
       dockerfile: deployment/Dockerfile
-    image: family-frames-controller:0.13.0
+    image: family-frames-controller:0.14.0
     restart: unless-stopped
     mem_limit: 512m
     cpus: 1.0
