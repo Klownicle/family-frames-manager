@@ -185,6 +185,14 @@ def main():
         request("POST", "/api/frame/heartbeat", {"dimming": dict(report,percent=101)}, mt, expected=400)
         assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["simulatedDimmingEnabled"] is False
         checks.append("dimming and alignment defaults/settings sync without changing normal brightness, report bounded progress, isolate devices and reject invalid durations/status")
+        overrides = {DEFAULT_SOURCE: {"order": "chronological", "alignment": "top", "fit": "contain"}}
+        changed_overrides = request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": overrides}, "expected": {"libraryOverrides": {}}}, mt)
+        assert changed_overrides["accepted"] == ["libraryOverrides"]
+        assert request("GET", "/api/admin/frames/"+mid, bearer=token)["settings"]["libraryOverrides"] == overrides
+        assert request("GET", "/api/frame/settings", bearer=dt)["settings"]["libraryOverrides"] == {}
+        request("PATCH", "/api/admin/frames/"+mid, {"settings": {"libraryOverrides": {DEFAULT_SOURCE: {"order": "today"}}}}, token, expected=400)
+        request("POST", "/api/frame/settings", {"changes": {"libraryOverrides": {}}, "expected": {"libraryOverrides": overrides}}, mt)
+        checks.append("per-library overrides synchronize typed source-scoped values, preserve main settings, isolate frames and reject unsupported orders")
         request("GET","/api/frame/weather",bearer=token,expected=401)
         request("GET","/api/frame/weather",bearer=mt,edge_value=None,expected=403)
         assert request("GET","/api/frame/weather",bearer=mt)["enabled"] is False
@@ -251,6 +259,11 @@ def main():
         retained = request("GET", "/api/frame/manifest?protocol=3&online=" + PHOTO1, bearer=mt)
         assert retained["playback"]["checkedIds"] == [PHOTO1] and retained["playback"]["retained"][0]["id"] == PHOTO1
         checks.append("online playback requires device and edge credentials, validates collection/scope, authorizes only assigned media and supports bounded retained-file revalidation")
+        secondary = request("GET", "/api/frame/manifest?protocol=3&secondary="+PHOTO1+","+PHOTO2, bearer=mt)["playback"]
+        assert secondary["secondaryCheckedIds"] == [PHOTO1, PHOTO2] and [p["id"] for p in secondary["secondaryRetained"]] == [PHOTO1]
+        request("GET", "/api/frame/manifest?protocol=3&secondary="+",".join([PHOTO1]*49), bearer=mt, expected=400)
+        checks.append("secondary revalidation checks bounded48-ID batches and returns metadata only for currently assigned photos")
+
         fixture_manifest, fixture_photo = wait_focus(mt, 0.25)
         assert len(fixture_photo["mediaRevision"]) == 64 and "&mediaRevision=" in fixture_photo["imageUrl"]
         request("GET", fixture_photo["imageUrl"].replace(fixture_photo["mediaRevision"], "a" * 64), bearer=mt, expected=409)
@@ -352,6 +365,14 @@ def main():
             request("POST", "/api/frame/heartbeat", {**storage, **invalid}, mt, expected=400)
         assert request("GET", "/api/admin/frames/" + mid, bearer=token)["heartbeat"]["cacheState"] == "budget-limited"
         checks.append("per-frame byte budget defaults/range and optional coherent storage telemetry; older heartbeat stays compatible and invalid reports cannot replace last valid sample")
+        secondary_report={**storage,"secondaryCacheBytes":1024**3,"secondaryCachePhotos":12000,"secondaryCacheAvailableBytes":1024**3,"secondaryCacheState":"full"}
+        request("POST", "/api/frame/heartbeat", secondary_report, mt, expected=204)
+        reported=request("GET", "/api/admin/frames/"+mid,bearer=token)["heartbeat"]
+        assert all(reported[key]==value for key,value in secondary_report.items())
+        for invalid in [{"secondaryCacheBytes":9*1024**3},{"secondaryCachePhotos":-1},{"secondaryCacheState":"wrong"}]:
+            request("POST", "/api/frame/heartbeat", {**secondary_report,**invalid}, mt, expected=400)
+        checks.append("secondary storage bytes/count/full status round-trip independently of primary count and reject inconsistent totals")
+
         request("PATCH", "/api/admin/frames/" + mid, {"albumIds": []}, token)
         request("GET", "/api/frame/photos/" + PHOTO1, bearer=mt, expected=404)
         assert request("GET", "/api/frame/manifest", bearer=mt)["photos"] == []
@@ -747,6 +768,22 @@ def main():
         assert len({p["id"] for p in mix["photos"]}) == 3 and {p["sourceId"] for p in mix["photos"]} == {DEFAULT_SOURCE, sid}
         for photo in mix["photos"]:
             assert request("GET", photo["imageUrl"], bearer=ctok, raw=True)[0] == (data if photo["sourceId"] == DEFAULT_SOURCE else data + b"other")
+        scoped_overrides={DEFAULT_SOURCE:{"order":"chronological","alignment":"top","fit":"contain"},sid:{"order":"shuffle","alignment":"default","fit":"default"}}
+        request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"libraryOverrides":scoped_overrides}}, token)
+        scoped_manifest=request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)
+        assert {library["sourceId"] for library in scoped_manifest["playback"]["libraries"]} == {DEFAULT_SOURCE,sid}
+        request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"order":"today"}}, token)
+        override_today=request("GET", "/api/frame/manifest?protocol=3", bearer=ctok)
+        assert override_today["playback"]["total"] == 3, "Both explicit library orders override the main Today restriction"
+        assert {p["id"] for p in override_today["photos"]} == {p["id"] for p in mix["photos"]}, "Overrides do not resample the primary cache"
+        request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"order":"shuffle"}}, token)
+        scoped_cursor={"collectionId":scoped_manifest["collectionId"],"scope":scoped_manifest["playback"]["scope"],"seed":"c"*32,"sourceId":sid}
+        assert request("POST", "/api/frame/playback", scoped_cursor, ctok)["photo"]["sourceId"] == sid
+        request("POST", "/api/frame/playback", dict(scoped_cursor,sourceId="00000000-0000-0000-0000-000000000099"), ctok, expected=400)
+        request("PUT", f"/api/admin/frames/{cid}/libraries", choices, token)
+        assert request("GET", "/api/admin/frames/"+cid,bearer=token)["settings"]["libraryOverrides"] == scoped_overrides
+        request("PATCH", f"/api/admin/frames/{cid}", {"settings":{"libraryOverrides":{}}}, token)
+        checks.append("mixed-source playback scopes each library cursor and album reassignment preserves slideshow overrides")
         request("POST", "/api/frame/libraries", {"sourceId": DEFAULT_SOURCE, "enabled": False}, ft, expected=404)
         request("POST", "/api/frame/libraries", {"sourceId": sid, "enabled": False}, ctok)
         paused_mix = request("GET", "/api/frame/manifest?protocol=2", bearer=ctok)
