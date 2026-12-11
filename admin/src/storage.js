@@ -32,9 +32,11 @@ export function storageSnapshot(heartbeat) {
   if (values.some(value => value == null)) return { valid: false, reason: 'missing' };
   if (!values.every(isByteCount)) return { valid: false, reason: 'invalid' };
   const [total, free, promoted, staging] = values;
+  const secondary=heartbeat.secondaryCacheBytes;
+  if(secondary!=null&&!isByteCount(secondary))return { valid:false,reason:'invalid' };
   const photos = promoted + staging;
-  if (total === 0 || free > total || !Number.isSafeInteger(photos) || photos > total - free) return { valid: false, reason: 'invalid' };
-  return { valid: true, total, free, photos, staging, other: total - free - photos, safePhotoCapacity: Math.max(0, photos + free - MIN_FREE_BYTES) };
+  if (total === 0 || free > total || !Number.isSafeInteger(photos) || photos > total - free || (secondary??0)>total-free-photos) return { valid: false, reason: 'invalid' };
+  return { valid: true, total, free, photos, staging, ...(secondary!=null?{secondary}:{}), other: total - free - photos-(secondary??0), safePhotoCapacity: Math.max(0, photos+(secondary??0) + free - MIN_FREE_BYTES) };
 }
 
 export function reportFreshness(lastSeen, online, now = Date.now()) {

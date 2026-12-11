@@ -28,3 +28,8 @@
 .location-search{margin-bottom:20px}.location-search .map-toolbar{border-radius:12px;align-items:flex-end}.location-search label{flex:1;min-width:220px}.location-search input{display:block;width:100%}.location-results{list-style:none;margin:0;padding:0;max-height:340px;overflow-y:auto}.location-results li{margin:8px 0}.location-results button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;text-align:left;white-space:normal}.location-results small{font-weight:400;color:#63736b}
 
 .github-release-source input:disabled{background:#e5e9e2;color:#828b7d;border-color:#cbd2c5;cursor:not-allowed;box-shadow:none}.github-release-source label small{display:block;font-size:11px;color:#72806b;margin-top:7px}
+
+.storage-secondary{background:#93a7d6}
+.storage-legend{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+
+.frame-library-options{max-width:none}.frame-library-option{display:block;cursor:default}.frame-library-toggle{display:flex;align-items:center;gap:12px;margin:0;cursor:pointer}.library-override-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}.library-override-fields label{margin:0}@media(max-width:600px){.library-override-fields{grid-template-columns:1fr}}
