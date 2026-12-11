@@ -12,7 +12,7 @@ public static class OnlinePlayback
     {
         var now=instant??DateTimeOffset.UtcNow;
         string day=frame.Settings.Order=="today"?DateKey(frame,now)+"@"+frame.Settings.Timezone:frame.Settings.Order=="on-this-day"?DateKey(frame,now):"";
-        return Security.Hash("online-v1\0"+frame.Id+"\0"+collection+"\0"+frame.CacheSelectionSeed+"\0"+frame.Settings.Order+"\0"+day+"\0"+string.Join(',',frame.DisabledSourceIds.Order(StringComparer.Ordinal))+(frame.Settings.AlternateLibraries=="off"?"":"\0"+LibraryRotation.Describe(frame,now).Key)+(LibraryPlayback.HasOrders(frame)?"\0"+LibraryPlayback.Signature(frame):""));
+        return Security.Hash("online-v1\0"+frame.Id+"\0"+collection+"\0"+frame.CacheSelectionSeed+"\0"+frame.Settings.Order+"\0"+day+"\0"+string.Join(',',frame.DisabledSourceIds.Order(StringComparer.Ordinal))+(frame.Settings.AlternateLibraries=="off"?"":"\0"+LibraryRotation.Describe(frame,now).Key));
     }
     public static bool Today(Photo photo,Frame frame,DateTimeOffset? instant=null)
     {
@@ -28,7 +28,7 @@ public static class OnlinePlayback
         foreach(var photo in photos.OrderBy(p=>p.Id,StringComparer.Ordinal))hash.AppendData(System.Text.Encoding.UTF8.GetBytes(photo.Id+"\0"+CaptureRank(photo)+"\0"+photo.MediaRevision+"\n"));
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
-    public static bool Wrapped(Photo[] eligible,Frame frame,OnlinePlaybackRequest request,Photo? next)=>(request.SourceId is null?frame.Settings.Order:LibraryPlayback.Order(frame,request.SourceId))=="today"&&next is not null&&eligible.FirstOrDefault(p=>p.Id==request.After) is Photo prior&&string.CompareOrdinal(CaptureRank(next),CaptureRank(prior))<=0;
+    public static bool Wrapped(Photo[] eligible,Frame frame,OnlinePlaybackRequest request,Photo? next)=>frame.Settings.Order=="today"&&next is not null&&eligible.FirstOrDefault(p=>p.Id==request.After) is Photo prior&&string.CompareOrdinal(CaptureRank(next),CaptureRank(prior))<=0;
     public static string[] RetainedIds(string? ids)
     {
         if(string.IsNullOrEmpty(ids))return [];
@@ -49,7 +49,7 @@ public static class OnlinePlayback
         if(request.After is not null&&request.After.Length>0)Security.Id(request.After);
         if(request.Previous is not null&&request.Previous.Length>0)Security.Id(request.Previous);
         if(request.SourceId is not null){Security.Id(request.SourceId);if(!FrameLibraries.Contains(frame,request.SourceId))throw new ApiException(400,"Playback library is not attached to this frame.");}
-        string order=request.SourceId is null?frame.Settings.Order:LibraryPlayback.Order(frame,request.SourceId);
+        string order=frame.Settings.Order;
         if(order!="on-this-day"&&request.Lane!="all")throw new ApiException(400,"This playback order requires the full collection.");
         var rotation=LibraryRotation.Describe(frame,now);var pool=eligible.Where(photo=>(request.SourceId is null||request.SourceId==(photo.SourceId??frame.SourceId))&&LibraryRotation.AllowsSelected(photo,frame,rotation)&&(order!="today"||CurrentDay(photo,frame,now))&&(request.Lane=="all"||Today(photo,frame,now)==(request.Lane=="day")));
         bool chronological=order is "chronological" or "today";

@@ -24,11 +24,13 @@ public static class SharedSettings
         if(expectedKeys.Distinct().Count()!=expectedKeys.Length||!keys.SetEquals(expectedKeys))
             throw new ApiException(400,"Each changed setting needs exactly one expected value.");
         if(request.Expected.EnumerateObject().Any(p=>!SameType(p.Value.ValueKind,current[p.Name]!.GetValueKind())))throw new ApiException(400,"Invalid expected setting type.");
-        candidate.Deserialize<FrameSettings>(Security.Json)!.Validate();
+        var validated=candidate.Deserialize<FrameSettings>(Security.Json)!;validated.Validate();
+        if(keys.Contains("libraryOverrides"))candidate["libraryOverrides"]=JsonSerializer.SerializeToNode(validated.LibraryOverrides,Security.Json);
         var accepted=new List<string>();var conflicted=new List<string>();bool changed=false;
         foreach(string key in keys)
         {
             var expected=JsonNode.Parse(request.Expected.GetProperty(key).GetRawText());
+            if(key=="libraryOverrides")expected=JsonSerializer.SerializeToNode(expected!.Deserialize<Dictionary<string,LibraryPlaybackSettings>>(Security.Json),Security.Json);
             if(JsonNode.DeepEquals(current[key],candidate[key])){accepted.Add(key);continue;}
             if(!JsonNode.DeepEquals(current[key],expected)){conflicted.Add(key);continue;}
             current[key]=candidate[key]?.DeepClone();accepted.Add(key);changed=true;
