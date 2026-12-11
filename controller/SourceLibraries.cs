@@ -40,7 +40,7 @@ public sealed class SourceLibraries : IDisposable
         });
     }
 
-    public FrameLibraryLease AcquireFrame(Frame frame) => new(store, this, frame);
+    public FrameLibraryLease AcquireFrame(Frame frame, bool includeDisabled = false) => new(store, this, frame, includeDisabled);
 
     public static string Key(string? key)
     {

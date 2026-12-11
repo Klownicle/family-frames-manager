@@ -37,7 +37,7 @@ public sealed class FrameLibraryLease : IDisposable
     public Frame Frame { get; }
     public Source Source { get; }
     public IPhotoLibrary Library { get; }
-    public FrameLibraryLease(StateStore store, SourceLibraries sources, Frame frame)
+    public FrameLibraryLease(StateStore store, SourceLibraries sources, Frame frame, bool includeDisabled = false)
     {
         this.store = store;
         var acquired = new List<SourceLibraries.Lease>();
@@ -50,7 +50,9 @@ public sealed class FrameLibraryLease : IDisposable
             if (frame.Libraries is null) { Frame = frame; Library = leases[0].Library; }
             else
             {
-                var enabled = frame.Libraries.Where(s => !frame.DisabledSourceIds.Contains(s.SourceId)).ToArray();
+                // The normal media/playback view excludes disabled sources. Only bounded
+                // retention revalidation requests the full still-assigned metadata view.
+                var enabled = frame.Libraries.Where(s => includeDisabled || !frame.DisabledSourceIds.Contains(s.SourceId)).ToArray();
                 Frame = frame with
                 {
                     AlbumIds = enabled.SelectMany(s => s.AlbumIds.Select(id => FrameLibraries.ScopedId(s.SourceId, id))

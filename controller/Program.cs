@@ -226,10 +226,20 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
     });
     return Results.Ok(result.Public());
 });
-app.MapPut("/api/admin/frames/{id}/libraries", async (string id, LibrarySelection[] selections, CancellationToken ct) =>
+app.MapPut("/api/admin/frames/{id}/libraries", async (string id, JsonElement request, CancellationToken ct) =>
 {
     id = Security.Id(id);var prior=store.Frame(id);
+    LibrarySelection[]? selections;Dictionary<string,LibraryPlaybackSettings>? overrides=null;
+    if(request.ValueKind==JsonValueKind.Array)selections=request.Deserialize<LibrarySelection[]>(Security.Json);
+    else if(request.ValueKind==JsonValueKind.Object&&request.TryGetProperty("libraries",out var libraries))
+    {
+        if(request.EnumerateObject().Any(p=>p.Name is not("libraries" or "libraryOverrides")))throw new ApiException(400,"Unknown library setting.");
+        selections=libraries.Deserialize<LibrarySelection[]>(Security.Json);
+        if(request.TryGetProperty("libraryOverrides",out var values))overrides=values.Deserialize<Dictionary<string,LibraryPlaybackSettings>>(Security.Json)??throw new ApiException(400,"Library overrides cannot be null.");
+    }
+    else throw new ApiException(400,"Expected library selections and optional slideshow overrides.");
     if(selections is null || selections.Length is <1 or >100 || selections.Any(x=>x is null || x.AlbumIds is null || x.PhotoIds is null))throw new ApiException(400,"Select between one and100 libraries.");
+    if(overrides is not null){(prior.Settings with{LibraryOverrides=overrides}).Validate();if(overrides.Keys.Any(key=>!selections.Any(s=>s.SourceId==key)))throw new ApiException(400,"Slideshow overrides must belong to selected libraries.");}
     if(selections.Select(x=>x.SourceId).Distinct().Count()!=selections.Length)throw new ApiException(400,"Duplicate library selection.");
     if(selections.Sum(x=>(long)x.AlbumIds.Length)>store.Snapshot().Policy.MaxAlbumAssignments || selections.Sum(x=>(long)x.PhotoIds.Length)>store.Snapshot().Policy.MaxPhotoAssignments)throw new ApiException(400,"Assignment limits apply across all selected libraries.");
     var normalized=new List<LibrarySelection>();var generations=new Dictionary<string,string>();
@@ -237,9 +247,10 @@ app.MapPut("/api/admin/frames/{id}/libraries", async (string id, LibrarySelectio
     {
         using var account=sources.Acquire(Security.Id(selection.SourceId));generations.Add(account.Source.Id,account.Source.CollectionId);
         string[] albums=selection.AlbumIds.Select(Security.Id).Distinct().ToArray(),photos=selection.PhotoIds.Select(Security.Id).Distinct().ToArray();
-        var available=(await account.Library.Albums(ct)).Select(a=>a.Id).ToHashSet();
-        if(albums.Any(a=>!available.Contains(a)))throw new ApiException(400,"An album is unavailable to its selected library.");
-        foreach(string photo in photos)if(await account.Library.Photo(photo,ct) is null)throw new ApiException(400,"A photo is unavailable to its selected library.");
+        var retained=FrameLibraries.Selections(prior).FirstOrDefault(s=>s.SourceId==account.Source.Id);
+        var addedAlbums=albums.Except(retained?.AlbumIds??[]).ToArray();
+        if(addedAlbums.Length>0){var available=(await account.Library.Albums(ct)).Select(a=>a.Id).ToHashSet();if(addedAlbums.Any(a=>!available.Contains(a)))throw new ApiException(400,"An album is unavailable to its selected library.");}
+        foreach(string photo in photos.Except(retained?.PhotoIds??[]))if(await account.Library.Photo(photo,ct) is null)throw new ApiException(400,"A photo is unavailable to its selected library.");
         sources.EnsureCurrent(account.Source);normalized.Add(selection with {SourceId=account.Source.Id,AlbumIds=albums,PhotoIds=photos});
     }
     var updated=store.Change(db=>{
@@ -247,6 +258,7 @@ app.MapPut("/api/admin/frames/{id}/libraries", async (string id, LibrarySelectio
         if(old.ConfigVersion!=prior.ConfigVersion || generations.Any(p=>!db.Sources.Any(s=>s.Id==p.Key&&s.CollectionId==p.Value)))throw new ApiException(409,"Frame or library changed; refresh and retry.");
         bool changed=FrameLibraries.Signature(FrameLibraries.Selections(old))!=FrameLibraries.Signature(normalized);
         var next=old with {Libraries=normalized.ToArray(), SourceId=normalized[0].SourceId, AlbumIds=normalized[0].AlbumIds,PhotoIds=normalized[0].PhotoIds,
+            Settings=overrides is null?old.Settings:old.Settings with{LibraryOverrides=overrides},
             DisabledSourceIds=FrameLibraries.KeepOneEnabled(normalized,old.DisabledSourceIds),
             CacheSelectionSeed=changed?Security.Token():old.CacheSelectionSeed,CacheSkippedPhotos=changed?[]:old.CacheSkippedPhotos,ConfigVersion=old.ConfigVersion+1};
         string collection=FrameLibraries.Collection(next,db);if(FrameLibraries.Collection(old,db)!=collection)next=HiddenPolicy.Reset(next,collection);
@@ -379,7 +391,14 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? 
     var playable=protocol is >=3?assigned.Playable(frame,account.Source.CollectionId):[];
     var retainedIds=OnlinePlayback.RetainedIds(online);
     var secondaryIds=OnlinePlayback.SecondaryIds(secondary);
-    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray(),libraries=LibraryPlayback.HasOrders(frame)?playable.GroupBy(p=>p.SourceId??frame.SourceId).Select(g=>new {sourceId=g.Key,total=g.Count(),today=g.Count(p=>OnlinePlayback.Today(p,frame)),order=LibraryPlayback.Order(frame,g.Key),cursorKey=LibraryPlayback.CursorKey(frame,account.Source.CollectionId,g.Key)}).ToArray():[],secondaryCheckedIds=secondaryIds,secondaryRetained=playable.Where(photo=>secondaryIds.Contains(photo.Id)).Select(photo=>new {photo.Id,photo.MediaRevision}).ToArray()}:null;
+    var secondaryAssigned=assigned;
+    if(secondaryIds.Length>0&&frame.DisabledSourceIds.Length>0)
+    {
+        using var retention=sources.AcquireFrame(frame,includeDisabled:true);
+        secondaryAssigned=await CachePolicy.Eligible(retention.Frame,retention.Library,context.RequestAborted);
+        retention.EnsureCurrent();
+    }
+    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray(),libraries=LibraryPlayback.HasOrders(frame)?playable.GroupBy(p=>p.SourceId??frame.SourceId).Select(g=>new {sourceId=g.Key,total=g.Count(),today=g.Count(p=>OnlinePlayback.Today(p,frame)),order=LibraryPlayback.Order(frame,g.Key),cursorKey=LibraryPlayback.CursorKey(frame,account.Source.CollectionId,g.Key)}).ToArray():[],secondaryCheckedIds=secondaryIds,secondaryRetained=secondaryAssigned.Retainable(frame,account.Source.CollectionId).Where(photo=>secondaryIds.Contains(photo.Id)).Select(photo=>new {photo.Id,photo.MediaRevision,photo.AlbumName,photo.TakenAt,sourceId=photo.SourceId??frame.SourceId,sourceName=photo.SourceName??account.Source.Name}).ToArray()}:null;
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
     var release = ReleaseCatalog.Offer(store.Snapshot(),frame);

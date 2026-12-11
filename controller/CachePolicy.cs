@@ -56,6 +56,12 @@ public static class CachePolicy
         private readonly Dictionary<string, Candidate> candidates;
         internal AssignmentSnapshot(Dictionary<string, Candidate> candidates) { this.candidates = candidates; }
         public Photo? Find(string id) => candidates.TryGetValue(id, out var candidate) ? candidate.Photo : null;
+        public Photo[] Retainable(Frame frame,string collectionId)
+        {
+            var hidden=HiddenPolicy.Entries(frame,collectionId);
+            var skipped=frame.CacheSkipCollectionId==collectionId?frame.CacheSkippedPhotos.ToHashSet(StringComparer.Ordinal):[];
+            return candidates.Values.Select(candidate=>candidate.Photo).Where(photo=>!hidden.ContainsKey(photo.Id)&&!skipped.Contains(photo.Id)).ToArray();
+        }
         public Photo[] Playable(Frame frame,string collectionId,DateTimeOffset? now=null)
         {
             var hidden=HiddenPolicy.Entries(frame,collectionId);var rotation=LibraryRotation.Describe(frame,now);
