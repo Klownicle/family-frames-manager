@@ -60,3 +60,11 @@ All63 admin tests and production build passed. Browser checks verified explicit 
 ## Secondary cache and library overrides0.12.0
 
 All 35 isolated HTTP integration groups passed with matching controller/test-script hashes, alongside 64 admin tests, the production UI build, native policy/cache host suites, 15 controller library-playback checks and 9 secondary-cache checks. New native suites include 21 secondary-cache and 31 library-playback assertions. The original APK signer and all 76 core source hashes are verified. The manager deployment preserved frame settings/sharing/release choices, its private environment and six existing Immich/network containers. Deployed browser controls passed independent selection, checkbox preservation, Refresh/draft retention and draft discard checks. Real secondary-cache telemetry and physical-frame acceptance follow owner installation; no new APK was approved or installed. Host image decoders are synthetic adapters, not real JPEG/power-cut tests. See [behavior and acceptance boundaries](secondary-cache-and-libraries.md).
+
+
+
+
+
+## Two-tier offline playback0.13.0
+
+Local checks passed:66 admin tests/build; native policy/cache host suites including25 new offline metadata/restart/policy/lease/migration checks;15 controller library checks,16 secondary-cache checks and .NET build. All76 core source hashes match the original-signer APK. All37 isolated HTTP integration groups passed. Independent manager deployment preserved settings/sharing/release choices, private environment and six existing Immich/network containers. Deployed browser checks verified one Save libraries action, compact rows, new-source override drafts, Refresh preservation, primary-cache wording and draft discard without changes. Public source/artifact preflight checks are recorded with this export. No APK approval or installation was performed; physical-frame acceptance follows owner installation. Host image adapters are synthetic.

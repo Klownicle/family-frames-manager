@@ -101,6 +101,6 @@ Photos & albums requires an explicit library choice when multiple libraries are 
 
 
 
-## Secondary cache and library overrides0.12.0
+## Unified libraries and two-tier offline playback0.13.0
 
-Frame settings shows three Default-inclusive override dropdowns inside each attached library box. Save slideshow overrides independently of source attachments or album/photo sharing; assignment saves preserve the map. Default inherits the current main setting. The storage card adds blue secondary bytes, count and growing/full status from the last device sample; no secondary-size setting is needed. Clear cache clears both tiers. Upgrade both manager and app to0.12.0. See [source ordering, accounting and storage safeguards](secondary-cache-and-libraries.md).
+Each desktop library row contains its checkbox/name and three compact dropdowns. Save libraries atomically applies attachments and overrides; new libraries can be configured before saving. Removing a library confirms clearing only its choices, and at least one library is required. Cached photos shows only the primary offline selection; secondary and temporary playback/day-buffer files are excluded. Both tiers can play offline with saved/local settings. Counts/bytes/full status remain on Storage. Use manager/app0.13.0. See [ordering, migration and safeguards](secondary-cache-and-libraries.md).
