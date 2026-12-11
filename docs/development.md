@@ -49,3 +49,11 @@ Run `dotnet run --project controller/tests/SleepSettingsTests.csproj` for durati
 Run `dotnet run --project controller/tests/DisplayControlsTests.csproj` for dimming/default/sync/telemetry/library checks. Manager0.11.0 is the current packaged release.
 
 Manager0.11.1 adds `album-browsing.test.mjs` and `build-library-browse-fixture.mjs`. Run `node --test admin/tests/*.test.mjs` (63 tests). Serve the generated synthetic fixture on loopback to verify multi/single-library browsing and saved choices.
+
+
+
+
+
+## Version0.12.0 checks
+
+Run `dotnet run --project controller/tests/LibraryPlaybackTests.csproj` and `dotnet run --project controller/tests/SecondaryCacheTests.csproj` for typed overrides, source cursors, metadata bounds and storage telemetry. The isolated HTTP integration script covers these endpoints together with existing authentication, sharing and migrations. No real Immich database or frame is used by these host tests.

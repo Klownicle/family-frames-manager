@@ -96,3 +96,11 @@ Configure simulated dimming (Off by default), 1–6 hour window, manual return O
 ## Library browsing0.11.1
 
 Photos & albums requires an explicit library choice when multiple libraries are attached, and auto-loads a sole library. Search spans all attached libraries even when a different one is selected. Clearing search restores the selected library scope. Switching preserves all sharing choices. See [the browsing guide](library-browser.md).
+
+
+
+
+
+## Secondary cache and library overrides0.12.0
+
+Frame settings shows three Default-inclusive override dropdowns inside each attached library box. Save slideshow overrides independently of source attachments or album/photo sharing; assignment saves preserve the map. Default inherits the current main setting. The storage card adds blue secondary bytes, count and growing/full status from the last device sample; no secondary-size setting is needed. Clear cache clears both tiers. Upgrade both manager and app to0.12.0. See [source ordering, accounting and storage safeguards](secondary-cache-and-libraries.md).
