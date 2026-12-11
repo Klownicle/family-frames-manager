@@ -19,7 +19,7 @@ window.fetch=async(path,options={})=>{
  if(p==='/api/admin/frames/synthetic-frame/libraries'){
   frame={...frame,libraries:JSON.parse(options.body)};window.fixture.saves.push(frame.libraries);return json(frame);
  }
- if(p==='/api/admin/frames/synthetic-frame'&&options.method==='PATCH'){frame={...frame,...JSON.parse(options.body)};return json(frame);}
+ if(p==='/api/admin/frames/synthetic-frame'&&options.method==='PATCH'){const patch=JSON.parse(options.body);frame={...frame,...patch,settings:{...frame.settings,...patch.settings}};return json(frame);}
  if(p==='/api/admin/frames/synthetic-frame/cache')return json({stale:false,reportedAt:new Date().toISOString(),total:2,collectionId:'synthetic-collection',items:[{id:'cached-one',available:false,albumName:'Shared memories',sourceName:'Family archive'},{id:'cached-two',available:false,albumName:'Shared memories',sourceName:'Scanned memories'}]});
  if(p==='/api/admin/frames/synthetic-frame/remote')return json({session:null});
  return json({detail:'Synthetic preview does not provide media or perform remote operations.'},404);

@@ -46,3 +46,10 @@ test('Display uses binary units without treating invalid values as real capacity
   assert.equal(formatStorage(1024), '1 KiB');
   assert.equal(formatStorage(-1), 'Not reported');
 });
+
+test('Secondary cache has an independent balanced segment and rejects impossible storage',()=>{
+ const snapshot=storageSnapshot({...sample,secondaryCacheBytes:2*GIB});
+ assert.equal(snapshot.secondary,2*GIB);assert.equal(snapshot.other,3.5*GIB);
+ assert.equal(snapshot.photos+snapshot.secondary+snapshot.other+snapshot.free,snapshot.total);
+ for(const secondaryCacheBytes of [-1,NaN,Infinity,7*GIB])assert.equal(storageSnapshot({...sample,secondaryCacheBytes}).valid,false);
+});

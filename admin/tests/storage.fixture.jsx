@@ -10,6 +10,8 @@ const fixture = window.storageFixture = { saved: [], mode: 'modern' };
 const Notice = ({ children, type }) => children ? <div className={`notice ${type || 'error'}`} role={type === 'success' ? 'status' : 'alert'}>{children}</div> : null;
 function makeFrame(mode) {
   let heartbeat = { ...modern };
+  if(mode === 'secondary')heartbeat={...heartbeat,secondaryCacheBytes:GIB,secondaryCachePhotos:3000,secondaryCacheAvailableBytes:GIB,secondaryCacheState:'growing'};
+  if(mode === 'secondary-full')heartbeat={...heartbeat,secondaryCacheBytes:2*GIB,secondaryCachePhotos:6000,secondaryCacheAvailableBytes:0,secondaryCacheState:'full'};
   if (mode === 'legacy') heartbeat = { freeBytes: 5 * GIB, cachedPhotos: 125 };
   if (mode === 'invalid') heartbeat.photoBytes = 9 * GIB;
   if (mode === 'low') heartbeat = { ...heartbeat, storageTotalBytes: 4 * GIB, storageAvailableBytes: GIB + 64 * MIB, photoBytes: 64 * MIB, photoStagingBytes: 0, cacheState: 'storage-limited' };
