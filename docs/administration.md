@@ -99,8 +99,6 @@ Photos & albums requires an explicit library choice when multiple libraries are 
 
 
 
+## Unified libraries and two-tier offline playback0.14.0
 
-
-## Unified libraries and two-tier offline playback0.13.0
-
-Each desktop library row contains its checkbox/name and three compact dropdowns. Save libraries atomically applies attachments and overrides; new libraries can be configured before saving. Removing a library confirms clearing only its choices, and at least one library is required. Cached photos shows only the primary offline selection; secondary and temporary playback/day-buffer files are excluded. Both tiers can play offline with saved/local settings. Counts/bytes/full status remain on Storage. Use manager/app0.13.0. See [ordering, migration and safeguards](secondary-cache-and-libraries.md).
+Each desktop library row contains its checkbox/name and two compact dropdowns. Save libraries atomically applies attachments and overrides; new libraries can be configured before saving. Removing a library confirms clearing only its choices, and at least one library is required. Cached photos shows only the primary offline selection; secondary and temporary playback/day-buffer files are excluded. Both tiers can play offline with saved/local settings. Counts/bytes/full status remain on Storage. Use manager/app0.14.0. See [ordering, migration and safeguards](secondary-cache-and-libraries.md).

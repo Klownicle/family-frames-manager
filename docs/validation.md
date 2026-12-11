@@ -68,3 +68,9 @@ All 35 isolated HTTP integration groups passed with matching controller/test-scr
 ## Two-tier offline playback0.13.0
 
 Local checks passed:66 admin tests/build; native policy/cache host suites including25 new offline metadata/restart/policy/lease/migration checks;15 controller library checks,16 secondary-cache checks and .NET build. All76 core source hashes match the original-signer APK. All37 isolated HTTP integration groups passed. Independent manager deployment preserved settings/sharing/release choices, private environment and six existing Immich/network containers. Deployed browser checks verified one Save libraries action, compact rows, new-source override drafts, Refresh preservation, primary-cache wording and draft discard without changes. Public source/artifact preflight checks are recorded with this export. No APK approval or installation was performed; physical-frame acceptance follows owner installation. Host image adapters are synthetic.
+
+
+
+## Two-tier offline playback0.14.0
+
+Local checks passed:66 admin tests/build; native policy/cache host suites including14 presentation/global-order/legacy/restart and25 offline two-tier assertions;16 controller presentation/compatibility/persistence assertions,16 secondary-cache assertions and .NET build. All76 core source hashes match the original-signer APK. The37 HTTP integration groups and deployment/browser checks are pending. No APK approval or installation was performed; physical-frame acceptance follows owner installation. Host image adapters are synthetic.

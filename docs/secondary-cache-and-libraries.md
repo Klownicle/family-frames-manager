@@ -1,6 +1,6 @@
 # Two-tier offline caching and library slideshow settings
 
-App **0.13.0/build43** and manager **0.13.0** refine the original0.12.0 feature. Upgrade the manager before approving the APK. APK approval and on-frame installation remain the owner's actions.
+App **0.14.0/build44** and manager **0.14.0** keep presentation overrides and retire per-library Photo Order. Upgrade the manager before approving the APK. APK approval and on-frame installation remain the owner's actions.
 
 ## What each cache does
 
@@ -10,7 +10,7 @@ The automatic secondary cache retains verified previews encountered during onlin
 
 When disconnected or server requests fail, playback can select from **both primary and secondary caches**, deduplicated by photo ID, plus still-valid temporary playback files. Secondary images are decoded directly under the existing file leases, without a network request or copying them into the primary budget. The original primary selection remains unchanged. A photo never downloaded cannot be displayed offline.
 
-Offline playback applies the saved/local slideshow settings: Shuffle or Chronological ordering, Today filtering in the frame's time zone, adaptive On This Day mixing, enabled-library choices, Daily/Weekly/Monthly library rotation, per-library order/fit/alignment, duration, transitions, captions, pause and scheduled sleep. Default source settings follow the main setting, including edits made offline. Empty active/date-filtered libraries wait rather than showing a disallowed source or date. Correct clock/time-zone settings remain necessary for date and schedule behavior. Settings made only on the manager cannot reach a disconnected frame until it reconnects.
+Offline playback applies the saved/local slideshow settings: Shuffle or Chronological ordering, Today filtering in the frame's time zone, adaptive On This Day mixing, enabled-library choices, Daily/Weekly/Monthly library rotation, per-library fit/alignment, duration, transitions, captions, pause and scheduled sleep. Default source settings follow the main setting, including edits made offline. Empty active/date-filtered libraries wait rather than showing a disallowed source or date. Correct clock/time-zone settings remain necessary for date and schedule behavior. Settings made only on the manager cannot reach a disconnected frame until it reconnects.
 
 Pre0.13.0 secondary copies without metadata remain reusable online. The bounded live metadata check upgrades them for offline selection without downloading the photo again. Until a successful check supplies their library/date information, those legacy copies cannot safely be included in the offline catalog.
 
@@ -26,20 +26,23 @@ Hidden photos are removed locally from the secondary catalog. While connected, u
 
 ## Compact library controls and one Save
 
-The manager places the library checkbox/name and three compact dropdowns on one row at desktop widths. Smaller screens retain three dropdown columns beneath the name. **Save libraries** saves attachments and all slideshow overrides in one atomic request. Retained libraries keep their album/photo sharing; removed libraries lose their selections. Removal has a confirmation, and at least one library is required. A newly checked library can be configured before its first save. Invalid values cannot partially save attachments. Legacy array-only assignment requests remain compatible and preserve existing overrides.
+The manager places the library checkbox/name and two compact dropdowns on one row at desktop widths. Smaller screens retain two dropdown columns beneath the name. **Save libraries** saves attachments and all slideshow overrides in one atomic request. Retained libraries keep their album/photo sharing; removed libraries lose their selections. Removal has a confirmation, and at least one library is required. A newly checked library can be configured before its first save. Invalid values cannot partially save attachments. Legacy array-only assignment requests remain compatible and preserve existing overrides.
 
-The on-device Slideshow configuration → Libraries page also uses one compact row per library, with its switch and three dropdowns. Local edits apply immediately and queue through the existing shared-settings synchronization; at least one library must remain enabled.
+The on-device Slideshow configuration → Libraries page also uses one compact row per library, with its switch and two dropdowns. Local edits apply immediately and queue through the existing shared-settings synchronization; at least one library must remain enabled.
 
 | Setting | Choices |
 |---|---|
-| Photo Order | Default, Shuffle, Chronological |
 | Image Alignment | Default, Top, Bottom |
 | Photo Fit | Default, Fit, Fill |
 
-Default follows the current main value. Explicit Chronological order can include older photos from that library while the main order is Today; a Default library still follows Today. When effective orders differ, eligible libraries interleave weighted by photo counts with independent cursors. Fit/alignment apply per displayed photo; face protection and temporary pinch/drag remain. Offline source re-enabling overrides the older saved disabled flag immediately. Album sharing saves preserve overrides; presentation edits do not resample the primary cache.
+Default follows the current main value. Alignment and Fit apply to each displayed photo according to its source library, including during mixed Shuffle playback. Face protection and temporary pinch/drag remain. Offline source re-enabling overrides the older saved disabled flag immediately. Album sharing saves preserve presentation overrides; presentation edits do not resample the primary cache.
+
+**Photo Order is a main slideshow setting only.** Shuffle draws across all eligible attached/enabled libraries. Chronological sorts the combined eligible photos by capture time; it does not finish one library before starting the next. Alternate Libraries restricts that pool to the calendar-selected library, without supplying a different order. Today and On This Day follow their existing date/mix behavior. This release does not add independent per-library chronological positions or new resume behavior.
+
+Legacy saved/client `libraryOverrides.*.order` fields are consumed and discarded by the manager, omitted from responses and future state saves, and ignored by the updated app even with an older cached manifest or offline pending edit. Existing Alignment/Fit, the main order and sharing remain. Older clients can still synchronize presentation edits using legacy expected fields. Update both manager and app for consistent behavior; an older app may still apply old locally saved order overrides while disconnected.
 
 The durable outbox retains offline changes. The existing newer-server-wins policy applies to a concurrent edit of the whole override-map field. Independent frames keep independent settings.
 
 ## Validation
 
-Local checks:66 admin tests and production build; all native policy/cache host suites;25 new offline two-tier metadata/restart/policy/lease/migration assertions; original-signer APK verification; .NET build with zero warnings/errors and existing15 library/16 secondary controller assertions. All37 isolated HTTP integration groups passed, including atomic combined saves, rejection without partial changes, metadata retention across inactive/date-filtered libraries, disabled online-media denial and removal after unsharing. The saved receipt matches the current DLL and test-script hashes. The independent manager deployed successfully with backups, healthy controller/Immich access, and frame settings/sharing/release choices, private environment and six existing Immich/network containers preserved. Deployed browser checks verified one Save libraries button, single-row desktop layout, new-library overrides before attachment save, Refresh/draft retention, primary-cache wording and draft discard without real frame changes. Public source/artifact preflight verifies known credentials, local documentation links and exact APK provenance. Physical-frame acceptance follows owner approval/install. Host image adapters are synthetic; no real JPEG or sudden-power-cut guarantee is implied.
+Local checks passed:66 admin tests and production build; all native policy/cache host suites including14 presentation/global-order/legacy/restart and25 two-tier offline assertions;16 controller presentation/compatibility/persistence and16 secondary-cache assertions. The signed0.14.0/build44 APK verifies with the original signer. Host image adapters are synthetic. The37 isolated HTTP integration groups, live deployment preservation checks and browser inspection are awaiting the owner-run verification command. APK approval/install and physical acceptance remain the owner's actions.
