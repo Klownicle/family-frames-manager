@@ -1,7 +1,7 @@
 # Backlight sleep and touch wake
 
-App **0.10.1 / build39** provides backlight power-off sleep with the startup corrections
-described below. Manager **0.10.0** exposes the matching setting.
+App **0.11.1 / build41** provides backlight power-off sleep with the startup corrections
+described below. Manager **0.11.1** exposes the matching setting.
 
 ## Use
 
@@ -12,7 +12,8 @@ full-screen black cover and sleep-time brightness override are removed.
 
 Tap anywhere on the sleeping slideshow to restore the backlight. The first gesture is
 consumed so it does not also navigate, hide a photo or press a playback button. The wake
-period is a fixed interval from that tap; later taps do not perpetually extend it.
+period is an inactivity timeout: every subsequent touch restarts the configured interval,
+including ongoing swipes and the wake gesture's release.
 Playback resumes subject to the existing user Pause choice.
 
 In **Display & sound**, choose **Touch-wake duration**: **1 minute** (default), 2, 5, 10,
@@ -21,11 +22,12 @@ existing shared per-field settings protocol, including offline changes and confl
 Existing configurations receive a one-minute default; older apps retain their old behavior
 until upgraded. The new setting requires app0.10.0.
 
-When the temporary wake expires during scheduled sleep, playback pauses and the backlight
+When the inactivity timeout expires during scheduled sleep, playback pauses and the backlight
 turns off again. At the scheduled morning wake, the light returns and playback resumes.
 Matching sleep and wake times disable the schedule. The frame's time zone applies.
 Settings, setup, backgrounding and other windows requiring focus restore the light; closing
-Settings after the temporary interval has expired returns to the scheduled sleep state.
+Settings without further interaction follows the same idle deadline; a touch in Settings
+also restarts it before returning to the slideshow.
 
 ## Hardware control and restoration
 
@@ -77,3 +79,7 @@ The backlight firmware allowlist in0.10.0 also rejected Mom's compatible build. 
 uses capability checks instead. The actual hotfix helper passed explicit Wake, missed lease,
 EOF, invalid-command and stopped-helper recovery tests on Mom's connected device without
 installing the APK. The full Activity startup/wake acceptance test follows owner installation.
+
+## Touch idle timeout correction0.11.1
+
+The wake interval now counts from the latest touch rather than the first wake tap. Twelve new virtual-clock assertions cover a near-expiry touch, exact renewed expiry, all six configured durations, repeated activity, an expired timer while using Settings, daytime activity and scheduled morning wake. All native policy suites and the signed APK build passed. Final on-frame acceptance follows owner approval/install; no device was silently updated. The existing backlight helper, schedule and saved wake duration are unchanged.
