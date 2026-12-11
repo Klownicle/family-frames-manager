@@ -60,7 +60,7 @@ public static class CachePolicy
         {
             var hidden=HiddenPolicy.Entries(frame,collectionId);var rotation=LibraryRotation.Describe(frame,now);
             var skipped=frame.CacheSkipCollectionId==collectionId?frame.CacheSkippedPhotos.ToHashSet(StringComparer.Ordinal):[];
-            return candidates.Values.Select(candidate=>candidate.Photo).Where(photo=>!hidden.ContainsKey(photo.Id)&&!skipped.Contains(photo.Id)&&LibraryRotation.AllowsSelected(photo,frame,rotation)&&(frame.Settings.Order!="today"||OnlinePlayback.CurrentDay(photo,frame,now))).ToArray();
+            return candidates.Values.Select(candidate=>candidate.Photo).Where(photo=>!hidden.ContainsKey(photo.Id)&&!skipped.Contains(photo.Id)&&LibraryRotation.AllowsSelected(photo,frame,rotation)&&(LibraryPlayback.Order(frame,photo.SourceId??frame.SourceId)!="today"||OnlinePlayback.CurrentDay(photo,frame,now))).ToArray();
         }
         public Photo[] TodayBuffer(Frame frame,string collectionId,Photo[] main,DateTimeOffset? now=null)
         {

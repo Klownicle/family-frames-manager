@@ -8,6 +8,7 @@ namespace FamilyFrames;
 
 public sealed record FrameSettings
 {
+    public Dictionary<string,LibraryPlaybackSettings> LibraryOverrides {get;init;}=[];
     public const long DefaultCacheBudgetBytes = 512L * 1024 * 1024;
     public const long MinCacheBudgetBytes = 64L * 1024 * 1024;
     public const long MaxCacheBudgetBytes = 16L * 1024 * 1024 * 1024;
@@ -48,6 +49,8 @@ public sealed record FrameSettings
 
     public void Validate()
     {
+        if(LibraryOverrides is null||LibraryOverrides.Count>100)throw new ApiException(400,"Invalid library slideshow overrides.");
+        foreach(var pair in LibraryOverrides){Security.Id(pair.Key);if(pair.Value is null)throw new ApiException(400,"Invalid library slideshow override.");pair.Value.Validate();}
         if(SimulatedDimmingHours is <1 or >6||DimmingReturnMinutes is <1 or >60||PhotoAlignment is not("top" or "bottom"))throw new ApiException(400,"Choose 1-6 dimming hours, 1-60 return minutes, and Top or Bottom image alignment.");
         if(SleepWakeMinutes is not(1 or 2 or 5 or 10 or 15 or 30))throw new ApiException(400,"Choose a touch-wake duration of 1, 2, 5, 10, 15 or 30 minutes.");
         if(AlternateLibraries is not("off" or "daily" or "weekly" or "monthly"))throw new ApiException(400,"Choose Off, Daily, Weekly or Monthly for Alternate Libraries.");
@@ -79,6 +82,10 @@ public sealed record Heartbeat
     public long? StorageAvailableBytes { get; init; }
     public long? PhotoBytes { get; init; }
     public long? PhotoStagingBytes { get; init; }
+    public long? SecondaryCacheBytes { get; init; }
+    public int? SecondaryCachePhotos { get; init; }
+    public long? SecondaryCacheAvailableBytes { get; init; }
+    public string? SecondaryCacheState { get; init; }
     public long? CacheBudgetBytes { get; init; }
     public string? CacheState { get; init; }
     public DeviceInformation? Device { get; init; }
@@ -96,6 +103,7 @@ public sealed record Heartbeat
         if((WeatherError?.Length??0)>300)throw new ApiException(400,"Invalid weather status.");
         if(PlaybackMode is not (null or "online" or "offline") || PlaybackTotal is <0)throw new ApiException(400,"Invalid playback status.");
         Device?.Validate();Inventory?.Validate();
+        if(SecondaryCacheBytes is <0||SecondaryCachePhotos is <0||SecondaryCacheAvailableBytes is <0||SecondaryCacheState is not(null or "growing" or "full"))throw new ApiException(400,"Invalid secondary-cache telemetry.");
         // Optional fields preserve compatibility with existing devices. A complete
         // storage sample must describe one volume; never manufacture missing values.
         if (new[] { StorageTotalBytes, StorageAvailableBytes, PhotoBytes, PhotoStagingBytes, CacheBudgetBytes }.Any(value => value is < 0) ||
@@ -105,7 +113,8 @@ public sealed record Heartbeat
         if (StorageTotalBytes is long total &&
             (StorageAvailableBytes > total || PhotoBytes > total || PhotoStagingBytes > total ||
             StorageAvailableBytes is long available && PhotoBytes is long photos && photos > total - available ||
-            StorageAvailableBytes is long free && PhotoBytes is long cached && PhotoStagingBytes is long staging && staging > total - free - cached))
+            SecondaryCacheBytes > total || SecondaryCacheAvailableBytes > total ||
+            StorageAvailableBytes is long free && PhotoBytes is long cached && PhotoStagingBytes is long staging && (staging > total - free - cached || (SecondaryCacheBytes??0)>total-free-cached-staging)))
             throw new ApiException(400, "Inconsistent storage telemetry.");
     }
 }

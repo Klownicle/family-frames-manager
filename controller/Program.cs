@@ -367,7 +367,7 @@ app.MapGet("/api/admin/release-source",(GitHubReleaseMirror mirror)=>Results.Ok(
 app.MapPut("/api/admin/release-source",(GitHubReleaseSettings settings)=>{settings.Validate();lock(releaseGate)store.Change(db=>{db.ReleaseSource=settings;return true;});return Results.Ok(settings);});
 app.MapPost("/api/admin/release-source/check",async(GitHubReleaseMirror mirror,CancellationToken ct)=>Results.Ok(await mirror.Check(ct,true)));
 
-app.MapGet("/api/frame/manifest", async (int? protocol, string? online, HttpContext context) =>
+app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? secondary, HttpContext context) =>
 {
     var frame = Current(context, store);
     using var account = sources.AcquireFrame(frame);
@@ -378,7 +378,8 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, HttpCont
     var dayPhotos = modern ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
     var playable=protocol is >=3?assigned.Playable(frame,account.Source.CollectionId):[];
     var retainedIds=OnlinePlayback.RetainedIds(online);
-    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray()}:null;
+    var secondaryIds=OnlinePlayback.SecondaryIds(secondary);
+    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray(),libraries=LibraryPlayback.HasOrders(frame)?playable.GroupBy(p=>p.SourceId??frame.SourceId).Select(g=>new {sourceId=g.Key,total=g.Count(),today=g.Count(p=>OnlinePlayback.Today(p,frame)),order=LibraryPlayback.Order(frame,g.Key),cursorKey=LibraryPlayback.CursorKey(frame,account.Source.CollectionId,g.Key)}).ToArray():[],secondaryCheckedIds=secondaryIds,secondaryRetained=playable.Where(photo=>secondaryIds.Contains(photo.Id)).Select(photo=>new {photo.Id,photo.MediaRevision}).ToArray()}:null;
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
     var release = ReleaseCatalog.Offer(store.Snapshot(),frame);
