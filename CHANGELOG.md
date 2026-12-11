@@ -1,5 +1,13 @@
 # Changelog
 
+## Android0.13.0/code43 / manager0.13.0 - 2026-12-11
+
+- Save library attachments and playback overrides together through one atomic Save libraries action. Keep checkboxes/names and three compact dropdowns in one desktop row; compact the device Libraries rows too.
+- Clearly label device/manager Cached photos as the primary offline selection; exclude secondary and temporary playback/day-buffer files from those galleries.
+- Persist bounded secondary photo metadata and allow offline playback from both cache tiers. Apply date/order/rotation/library preferences and per-library Fit/alignment offline; decode secondary files directly under leases.
+- Revalidate assigned secondary photos independently of current date/active-library restrictions. Upgrade older metadata-free copies through bounded synchronization, remove revoked/hidden/revised files, and preserve existing reserve/clear behavior.
+- All37 HTTP integration groups,66 admin tests, native policy/cache host suites and original-signer builds pass. Manager deployment/preservation and browser controls/layout checks pass. Physical-frame acceptance follows owner approval/install; see SECONDARY_CACHE_AND_LIBRARIES.md.
+
 ## Android 0.12.0/code42 / manager 0.12.0 - 2026-12-11
 
 - Retain verified online previews in an automatic secondary cache. Reuse primary then secondary bytes before downloading, preserve the primary offline sample, keep a 1 GiB floor plus bounded working space, stop secondary growth at capacity and continue streaming uncached photos.
