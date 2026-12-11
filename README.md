@@ -9,7 +9,7 @@
 > Read [the full usage and support disclaimer](DISCLAIMER.md). Third-party rights remain unchanged.
 
 A self-hosted admin website **and controller API** for multiple independent photo frames backed
-by an existing Immich server. Current packaged release: **0.11.1**. React/Vite frontend,
+by an existing Immich server. Current packaged release: **0.12.0**. React/Vite frontend,
 ASP.NET Core/.NET 10 backend, separate Docker Compose project; no Immich database changes.
 
 Mom and Dad can share one read-only Immich source account with different assigned albums/photos.
@@ -53,3 +53,11 @@ Actual current admin interface with synthetic demonstration data. These are scre
 * [Scheduled dimming, brightness restoration, photo alignment and library controls](docs/display-controls.md)
 
 * [Library browsing and global album search](docs/library-browser.md)
+
+
+
+
+
+## Secondary cache and per-library playback0.12.0
+
+Android **0.12.0 / build42** and manager **0.12.0** add an automatic secondary cache for encountered online photos and per-library Photo Order, Image Alignment and Photo Fit overrides. Primary offline selection stays unchanged; Default inherits the main setting. Clear cache clears both tiers. See [behavior, storage safeguards and validation](docs/secondary-cache-and-libraries.md).
