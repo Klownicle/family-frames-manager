@@ -41,17 +41,27 @@ reported rather than silently trusted. Source changes during an import prevent i
 
 ## Approve, offer and pin
 
-Imported and manually uploaded releases start **Awaiting approval**. Review their version,
-source and digest, then choose Approve release. Approval is durable and idempotent; it does
-not install an app. Unapproved APKs remain downloadable by the authenticated administrator
-but cannot be offered/downloaded through the frame update path, even when assigned directly.
+Imported and manually uploaded releases start unapproved. Review the source, version
+and digest. **Approve release** makes a build eligible for all frames following the
+latest approved version. The highest approved version code wins.
 
-Frames follow the highest-versionCode approved release by default. Existing assignments
-are preserved as metadata on migration; following is the default until an administrator
-explicitly pins an approved release through Send to a frame. A pin overrides the global
-latest release. Choose Follow latest approved release to remove a pin. Actual APK installs
-remain subject to each device's installed-version, package and signing-certificate checks;
-pinning an older APK does not bypass Android's downgrade restrictions.
+### Test a build on one frame (manager 0.15.1)
+
+1. Leave the release unapproved. In **Releases** open **Send to a frame**.
+2. Choose the test frame, then the version marked **Unapproved (test only)**.
+3. Verify the displayed frame and build, then choose **Send test build**. The frame
+   receives the offer on its next successful check. Installation still requires the
+   usual confirmation, signature, package, hash and newer-version checks.
+4. To end testing, select **Follow latest approved release** for that frame and save.
+   This stops future downloads of the unapproved build. It cannot recall a downloaded
+   APK or downgrade an installed app. Publish a higher version code for a fix.
+
+Only an authenticated administrator can assign a test build. The frame PATCH requires
+both the exact releaseId and allowUnapproved set to true. A pin remains on that exact
+build across manager restarts and later global approvals. Other frames cannot download
+it unless individually assigned or offered the globally approved version. Existing
+unapproved pins from earlier managers stay inactive until explicitly assigned for testing.
+Approved builds can still be pinned using **Save update assignment**.
 
 Retention defaults to latest5 catalog entries, adjustable1–100. Assigned copies and the
 latest approved release are protected, so newer pending releases cannot evict the only
@@ -63,12 +73,12 @@ of APKs already downloaded onto offline devices is not provided by this protocol
 
 With automatic startup checks enabled, the app asks the controller for fresh update metadata
 on launch and roughly once a minute while connected. It also receives updates through normal
-photo synchronization. A newer approved offer creates a top banner with Update and
+photo synchronization. A newer eligible offer creates a top banner with Update and
 **Do Not Update**. The banner has no timeout and never installs automatically. It is hidden
 behind Settings and while sleeping, then remains available on the slideshow. Do Not Update
 suppresses that version only for the current process session; a higher offered version prompts
 again. Every cold app start or reboot checks again and offers the latest approved version
-(or the explicitly pinned approved version). Turning startup checking Off suppresses automatic
+(or the explicitly pinned version). Turning startup checking Off suppresses automatic
 notices; manual App updates checking/install remains available. Installed/current/older builds
 are not offered for installation. Android's installer still requires user approval.
 
