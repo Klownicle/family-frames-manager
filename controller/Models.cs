@@ -32,6 +32,7 @@ public sealed record FrameSettings
     public long CacheBudgetBytes { get; init; } = DefaultCacheBudgetBytes;
     public string Fit { get; init; } = "cover";
     public string Order { get; init; } = "shuffle";
+    public string LatestAlbum { get; init; } = "";
     public string AlternateLibraries { get; init; } = "off";
     public bool ShowWeather { get; init; }
     public bool WeatherLocationSet { get; init; }
@@ -53,6 +54,7 @@ public sealed record FrameSettings
         foreach(var pair in LibraryOverrides){Security.Id(pair.Key);if(pair.Value is null)throw new ApiException(400,"Invalid library slideshow override.");pair.Value.Validate();}
         if(SimulatedDimmingHours is <1 or >6||DimmingReturnMinutes is <1 or >60||PhotoAlignment is not("top" or "bottom"))throw new ApiException(400,"Choose 1-6 dimming hours, 1-60 return minutes, and Top or Bottom image alignment.");
         if(SleepWakeMinutes is not(1 or 2 or 5 or 10 or 15 or 30))throw new ApiException(400,"Choose a touch-wake duration of 1, 2, 5, 10, 15 or 30 minutes.");
+        if (LatestAlbum is null || LatestAlbum.Length > 73) throw new ApiException(400, "Invalid latest album.");
         if(AlternateLibraries is not("off" or "daily" or "weekly" or "monthly"))throw new ApiException(400,"Choose Off, Daily, Weekly or Monthly for Alternate Libraries.");
         if(ClockPosition is not("left" or "right")||WeatherPosition is not("left" or "right"))throw new ApiException(400,"Choose left or right for the clock and weather positions.");
         if(!double.IsFinite(WeatherLatitude)||!double.IsFinite(WeatherLongitude)||WeatherLatitude is < -90 or >90||WeatherLongitude is < -180 or >180||WeatherUnits is not("fahrenheit" or "celsius")||WeatherTextSize is <14 or >40||ClockTextSize is <14 or >48||ClockFormat is not("full-12" or "full-24" or "compact-12" or "compact-24" or "time-12" or "time-24" or "date")||WeatherLocationName is null||WeatherLocationName.Length>60||WeatherLocationName.Any(char.IsControl))throw new ApiException(400,"Invalid geographic or on-screen clock setting.");
@@ -61,7 +63,7 @@ public sealed record FrameSettings
             throw new ApiException(400, "A frame setting is outside its allowed range.");
         foreach (var time in new[] { SleepStart, SleepEnd })
             if (time is null || !Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")) throw new ApiException(400, "Sleep times must use HH:mm.");
-        if (Fit is not ("contain" or "cover") || Order is not ("shuffle" or "chronological" or "on-this-day" or "today")) throw new ApiException(400, "Unknown fit or ordering setting.");
+        if (Fit is not ("contain" or "cover") || Order is not ("shuffle" or "chronological" or "on-this-day" or "today" or "latest")) throw new ApiException(400, "Unknown fit or ordering setting.");
         try { TimeZoneInfo.FindSystemTimeZoneById(Timezone); }
         catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException) { throw new ApiException(400, "Unknown time zone."); }
     }

@@ -16,6 +16,7 @@ if ((edgeHeader.Length == 0) != (edgeSecret.Length == 0) || (edgeHeader.Length >
     throw new InvalidOperationException("Configure both a safe custom device proxy header name and its secret (16–4096 characters), or neither.");
 string edgeHash = Security.Hash(edgeSecret);
 var store = new StateStore(builder.Configuration["Frame:DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "data"));
+var latest = new LatestPlayback(Path.GetDirectoryName(store.ReleaseDirectory)!);
 var administrator = new AdministratorAccess(store, builder.Configuration["Frame:AdminToken"] ?? "");
 bool fixtures = string.Equals(builder.Configuration["Frame:Mode"], "Fixtures", StringComparison.OrdinalIgnoreCase);
 if (fixtures && !builder.Environment.IsDevelopment()) throw new InvalidOperationException("Fixture mode requires the explicit Development environment.");
@@ -212,7 +213,7 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
         string nextSeed = CachePolicy.NextSelectionSeed(old, sourceId, nextAlbums, nextPhotos);
         bool reshuffle = nextSeed != old.CacheSelectionSeed;
         var basis = sourceChanged ? HiddenPolicy.Reset(old, account.Source.CollectionId) : old;
-        return db.Frames[index] = basis with
+        var updated = basis with
         {
             Name = patch.TryGetProperty("name", out var name) ? Security.Name(Security.String(name)) : old.Name,
             SourceId = sourceId, AlbumIds = nextAlbums, PhotoIds = nextPhotos,
@@ -223,6 +224,9 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
             PhotoAssignedAt = CachePolicy.AssignmentTimes(old.PhotoIds, nextPhotos, old.PhotoAssignedAt, assignedAt, sourceChanged),
             Settings = settings, ReleaseId = releaseId, UpdatePinned = patch.TryGetProperty("releaseId",out _) ? releaseId is not null : old.UpdatePinned, ConfigVersion = old.ConfigVersion + 1
         };
+        if (settings.LatestAlbum != old.Settings.LatestAlbum && !LatestPlayback.Assigned(updated, settings.LatestAlbum))
+            throw new ApiException(400, "Choose a whole album already shared with this frame.");
+        return db.Frames[index] = updated;
     });
     return Results.Ok(result.Public());
 });
@@ -312,6 +316,7 @@ app.MapDelete("/api/admin/frames/{id}", (string id) =>
 {
     id = Security.Id(id);remote.Revoke(id);
     store.Change(db => { if (db.Frames.RemoveAll(f => f.Id == id) == 0) throw new ApiException(404, "Frame not found."); return true; });
+    latest.Forget(id);
     return Results.NoContent();
 });
 app.MapPost("/api/admin/frames/{id}/enrollment", (string id) =>
@@ -386,9 +391,17 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? 
     frame = account.Frame;
     var assigned = await CachePolicy.Eligible(frame, account.Library, context.RequestAborted);
     var modern=protocol is >=2;
-    var photos = assigned.Select(frame, account.Source.CollectionId,legacyDaySelection:!modern);
+    var top = latest.Observe(frame, account.Source.CollectionId, assigned, () =>
+    {
+        account.EnsureCurrent();
+        Unchanged(context, store, frame);
+    });
+    var photos = LatestPlayback.Prioritize(assigned.Select(frame, account.Source.CollectionId, legacyDaySelection: !modern),
+        top, frame.Settings.MaxCachePhotos);
     var dayPhotos = modern ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
-    var playable=protocol is >=3?assigned.Playable(frame,account.Source.CollectionId):[];
+    var playable = protocol is >= 3
+        ? frame.Settings.Order == "latest" ? top.Take(1).ToArray() : assigned.Playable(frame, account.Source.CollectionId)
+        : Array.Empty<Photo>();
     var retainedIds=OnlinePlayback.RetainedIds(online);
     var secondaryIds=OnlinePlayback.SecondaryIds(secondary);
     var secondaryAssigned=assigned;
@@ -398,7 +411,7 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? 
         secondaryAssigned=await CachePolicy.Eligible(retention.Frame,retention.Library,context.RequestAborted);
         retention.EnsureCurrent();
     }
-    var playback=protocol is >=3?new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray(),secondaryCheckedIds=secondaryIds,secondaryRetained=secondaryAssigned.Retainable(frame,account.Source.CollectionId).Where(photo=>secondaryIds.Contains(photo.Id)).Select(photo=>new {photo.Id,photo.MediaRevision,photo.AlbumName,photo.TakenAt,sourceId=photo.SourceId??frame.SourceId,sourceName=photo.SourceName??account.Source.Name}).ToArray()}:null;
+    var playback=protocol is >=3?new {latestId=top.FirstOrDefault()?.Id,latestPreviousId=top.ElementAtOrDefault(1)?.Id,latestAlbum=frame.Settings.LatestAlbum,scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),dateKey=OnlinePlayback.DateKey(frame),sequenceRevision=frame.Settings.Order=="today"?OnlinePlayback.SequenceRevision(playable):null,checkedIds=retainedIds,retained=playable.Where(photo=>retainedIds.Contains(photo.Id)).Select(photo=>DevicePhoto(photo,account,focusService,-1)).ToArray(),secondaryCheckedIds=secondaryIds,secondaryRetained=secondaryAssigned.Retainable(frame,account.Source.CollectionId).Where(photo=>secondaryIds.Contains(photo.Id)).Select(photo=>new {photo.Id,photo.MediaRevision,photo.AlbumName,photo.TakenAt,sourceId=photo.SourceId??frame.SourceId,sourceName=photo.SourceName??account.Source.Name}).ToArray()}:null;
     var hiddenState = HiddenPolicy.State(frame, account.Source.CollectionId, assigned);
     frame = Unchanged(context, store, frame);
     var release = ReleaseCatalog.Offer(store.Snapshot(),frame);
@@ -409,13 +422,15 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? 
     var dayOutput=dayPhotos.Select((p,index)=>new {p.Id,p.AlbumName,p.TakenAt,p.Description,p.MediaRevision,sourceId=p.SourceId??frame.SourceId,sourceName=p.SourceName??account.Source.Name,focusRegion=account.Focus(focusService,p),cachePriority=1000+index,imageUrl="/api/frame/photos/"+p.Id+"?collectionId="+account.Source.CollectionId+(p.MediaRevision is null?"":"&mediaRevision="+p.MediaRevision)}).ToArray();
     account.EnsureCurrent();
     Unchanged(context, store, frame);
-    string revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { frame.ConfigVersion, account.Source.CollectionId, photos = outputPhotos, onThisDay=dayOutput, hiddenState, frame.Settings, update }, Security.Json))).ToLowerInvariant();
+    string revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { frame.ConfigVersion, account.Source.CollectionId, photos = outputPhotos, latestId = top.FirstOrDefault()?.Id, onThisDay=dayOutput, hiddenState, frame.Settings, update }, Security.Json))).ToLowerInvariant();
     return Results.Ok(new { protocolVersion = protocol is >=3?3:2, frameId = frame.Id, collectionId = account.Source.CollectionId, frame.Name, frame.ConfigVersion, revision, frame.Settings, photos = outputPhotos, onThisDay = new {photos=dayOutput}, playback, rotation=LibraryRotation.Describe(frame), libraries = account.Libraries(), hiddenState, update });
 });
 app.MapPost("/api/frame/playback",async(OnlinePlaybackRequest request,HttpContext context)=>{
     var frame=Current(context,store);using var account=sources.AcquireFrame(frame);frame=account.Frame;
     if(request.CollectionId!=account.Source.CollectionId)throw new ApiException(409,"Photo collection changed; refresh synchronization.");
-    var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var playable=eligible.Playable(frame,account.Source.CollectionId);
+    var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var playable = frame.Settings.Order == "latest"
+        ? latest.Pinned(frame, account.Source.CollectionId, eligible).Take(1).ToArray()
+        : eligible.Playable(frame, account.Source.CollectionId);
     var next=OnlinePlayback.Next(playable,frame,request);account.EnsureCurrent();Unchanged(context,store,frame);
     return Results.Ok(new {scope=OnlinePlayback.Scope(frame,account.Source.CollectionId),collectionId=account.Source.CollectionId,total=playable.Length,today=playable.Count(photo=>OnlinePlayback.Today(photo,frame)),photo=next is null?null:DevicePhoto(next,account,focusService,-1),wrapped=OnlinePlayback.Wrapped(playable,frame,request,next),exhausted=next is null});
 });
@@ -479,7 +494,8 @@ app.MapPost("/api/frame/cache/replace", async (CacheReplaceRequest request, Http
     if (collectionId != account.Source.CollectionId) throw new ApiException(409, "Photo collection changed; refresh the manifest.");
     var assigned = await CachePolicy.Eligible(frame, account.Library, context.RequestAborted);
     bool already = frame.CacheSkipCollectionId == collectionId && frame.CacheSkippedPhotos.Contains(photoId);
-    if (!already && !assigned.Select(frame, collectionId).Any(p => p.Id == photoId)) throw new ApiException(404, "Photo is no longer in the cache selection.");
+    var selected = LatestPlayback.Prioritize(assigned.Select(frame, collectionId), latest.Pinned(frame, collectionId, assigned), frame.Settings.MaxCachePhotos);
+    if (!already && !selected.Any(p => p.Id == photoId)) throw new ApiException(404, "Photo is no longer in the cache selection.");
     account.EnsureCurrent();
     store.Change(db =>
     {
@@ -502,10 +518,11 @@ app.MapGet("/api/frame/photos/{id}", async (string id, string? collectionId, str
     using var account = sources.AcquireFrame(frame);
     frame = account.Frame;
     if (collectionId != account.Source.CollectionId) throw new ApiException(409, "Photo collection changed; refresh the manifest.");
-    var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var selected=eligible.Select(frame,account.Source.CollectionId);
+    var eligible=await CachePolicy.Eligible(frame,account.Library,context.RequestAborted);var pinned = latest.Pinned(frame, account.Source.CollectionId, eligible);
+    var selected = LatestPlayback.Prioritize(eligible.Select(frame, account.Source.CollectionId), pinned, frame.Settings.MaxCachePhotos);
     bool onlinePlayback=playbackScope is not null;
     if(onlinePlayback&&playbackScope!=OnlinePlayback.Scope(frame,account.Source.CollectionId))throw new ApiException(409,"Playback collection changed; refresh synchronization.");
-    var allowed=onlinePlayback?eligible.Playable(frame,account.Source.CollectionId):selected.Concat(eligible.TodayBuffer(frame,account.Source.CollectionId,selected)).Concat(eligible.Select(frame,account.Source.CollectionId,legacyDaySelection:true));
+    var allowed=onlinePlayback?(frame.Settings.Order=="latest"?pinned.Take(1):eligible.Playable(frame,account.Source.CollectionId)):selected.Concat(eligible.TodayBuffer(frame,account.Source.CollectionId,selected)).Concat(eligible.Select(frame,account.Source.CollectionId,legacyDaySelection:true));
     if(!allowed.Any(p=>p.Id==id))throw new ApiException(404,"Photo is not assigned to this frame.");
     var media = await account.Library.Preview(id, context.RequestAborted, mediaRevision);
     Unchanged(context, store, frame);

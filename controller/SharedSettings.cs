@@ -16,7 +16,7 @@ public static class SharedSettings
         var candidate=(JsonObject)current.DeepClone();var keys=new HashSet<string>();
         foreach(var property in request.Changes.EnumerateObject())
         {
-            if(!keys.Add(property.Name)||!current.ContainsKey(property.Name)||property.Value.ValueKind==JsonValueKind.Null||!SameType(property.Value.ValueKind,current[property.Name]!.GetValueKind()))
+            if(property.Name=="latestAlbum"||!keys.Add(property.Name)||!current.ContainsKey(property.Name)||property.Value.ValueKind==JsonValueKind.Null||!SameType(property.Value.ValueKind,current[property.Name]!.GetValueKind()))
                 throw new ApiException(400,"Unknown, duplicate or null setting.");
             candidate[property.Name]=JsonNode.Parse(property.Value.GetRawText());
         }

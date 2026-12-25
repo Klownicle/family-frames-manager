@@ -12,7 +12,7 @@ public static class OnlinePlayback
     {
         var now=instant??DateTimeOffset.UtcNow;
         string day=frame.Settings.Order=="today"?DateKey(frame,now)+"@"+frame.Settings.Timezone:frame.Settings.Order=="on-this-day"?DateKey(frame,now):"";
-        return Security.Hash("online-v1\0"+frame.Id+"\0"+collection+"\0"+frame.CacheSelectionSeed+"\0"+frame.Settings.Order+"\0"+day+"\0"+string.Join(',',frame.DisabledSourceIds.Order(StringComparer.Ordinal))+(frame.Settings.AlternateLibraries=="off"?"":"\0"+LibraryRotation.Describe(frame,now).Key));
+        return Security.Hash("online-v1\0"+frame.Id+"\0"+collection+"\0"+frame.CacheSelectionSeed+"\0"+frame.Settings.Order+"\0"+(frame.Settings.Order=="latest"?frame.Settings.LatestAlbum:day)+"\0"+string.Join(',',frame.DisabledSourceIds.Order(StringComparer.Ordinal))+(frame.Settings.AlternateLibraries=="off"?"":"\0"+LibraryRotation.Describe(frame,now).Key));
     }
     public static bool Today(Photo photo,Frame frame,DateTimeOffset? instant=null)
     {
@@ -52,6 +52,7 @@ public static class OnlinePlayback
         string order=frame.Settings.Order;
         if(order!="on-this-day"&&request.Lane!="all")throw new ApiException(400,"This playback order requires the full collection.");
         var rotation=LibraryRotation.Describe(frame,now);var pool=eligible.Where(photo=>(request.SourceId is null||request.SourceId==(photo.SourceId??frame.SourceId))&&LibraryRotation.AllowsSelected(photo,frame,rotation)&&(order!="today"||CurrentDay(photo,frame,now))&&(request.Lane=="all"||Today(photo,frame,now)==(request.Lane=="day")));
+        if (order == "latest") return pool.FirstOrDefault();
         bool chronological=order is "chronological" or "today";
         string HashRank(string id)=>Security.Hash(request.Seed+"\0"+id)+":"+id;
         string? pivot=!chronological&&!string.IsNullOrEmpty(request.Previous)?HashRank(request.Previous):null;

@@ -8,7 +8,7 @@ public static class LibraryRotation
     public static bool HasSharing(LibrarySelection selection)=>selection.ManagedUploads||selection.AlbumIds.Length>0||selection.PhotoIds.Length>0;
     public static LibraryRotationState Describe(Frame frame,DateTimeOffset? instant=null)
     {
-        string mode=frame.Settings.AlternateLibraries;if(mode=="off")return new(mode,"off",null,null,[]);
+        string mode=frame.Settings.Order=="latest"?"off":frame.Settings.AlternateLibraries;if(mode=="off")return new(mode,"off",null,null,[]);
         var ids=FrameLibraries.Selections(frame).Where(s=>!frame.DisabledSourceIds.Contains(s.SourceId)&&HasSharing(s)).Select(s=>s.SourceId).Distinct().Order(StringComparer.Ordinal).ToArray();
         var zone=TimeZoneInfo.FindSystemTimeZoneById(frame.Settings.Timezone);var date=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant??DateTimeOffset.UtcNow,zone).DateTime);
         DateOnly start=mode=="weekly"?date.AddDays(-(((int)date.DayOfWeek+6)%7)):mode=="monthly"?new(date.Year,date.Month,1):date;

@@ -29,10 +29,13 @@ public static class CachePolicy
     public static async Task<AssignmentSnapshot> Eligible(Frame frame, IPhotoLibrary library, CancellationToken ct)
     {
         var selected = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+        var arrivals = frame.Settings.Order == "latest" ? new LatestPlayback.Input(frame) : null;
         foreach (string album in frame.AlbumIds)
         {
             DateTimeOffset? assigned = Stamp(frame.AlbumAssignedAt, album);
-            foreach (var photo in await library.AlbumPhotos(album, ct))
+            var members = await library.AlbumPhotos(album, ct);
+            arrivals?.Album(album, members);
+            foreach (var photo in members)
             {
                 if (selected.TryGetValue(photo.Id, out var current))
                     selected[photo.Id] = current with { AlbumSharedAt = Later(current.AlbumSharedAt, assigned) };
@@ -43,16 +46,18 @@ public static class CachePolicy
         {
             var photo = await library.Photo(id, ct);
             if (photo is null) continue;
+            arrivals?.Direct(photo);
             DateTimeOffset? assigned = Stamp(frame.PhotoAssignedAt, id);
             selected[id] = selected.TryGetValue(id, out var current)
                 ? current with { Explicit = true, DirectSharedAt = assigned }
                 : new(photo, true, null, assigned);
         }
-        return new AssignmentSnapshot(selected);
+        return new AssignmentSnapshot(selected) { Arrivals = arrivals };
     }
 
     public sealed class AssignmentSnapshot
     {
+        internal LatestPlayback.Input? Arrivals { get; init; }
         private readonly Dictionary<string, Candidate> candidates;
         internal AssignmentSnapshot(Dictionary<string, Candidate> candidates) { this.candidates = candidates; }
         public Photo? Find(string id) => candidates.TryGetValue(id, out var candidate) ? candidate.Photo : null;
