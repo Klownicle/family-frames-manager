@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { selectionsFor, qualified, MANAGED } from './librarySelections.js';
+import { latestAlbumOptions } from './latestAlbumOptions.js';
+import { selectionsFor } from './librarySelections.js';
 
 export function LatestAlbum({ frame, sources, api, value, onChange }) {
   const [albums, setAlbums] = useState({});
@@ -21,16 +22,7 @@ export function LatestAlbum({ frame, sources, api, value, onChange }) {
     return () => abort.abort();
   }, [api, sourceIds]);
 
-  const options = selections.flatMap(({ sourceId, albumIds, managedUploads }) => {
-    const library = sources.find(source => source.id === sourceId)?.name || 'Photo library';
-    const disabled = frame.disabledSourceIds?.includes(sourceId);
-    const ids = managedUploads ? [...albumIds, MANAGED] : albumIds;
-    return ids.map(id => {
-      const album = albums[sourceId]?.find(row => row.id === id);
-      const name = id === MANAGED ? 'Camera uploads' : album?.name || id;
-      return { key: qualified(sourceId, id), label: name + ' · ' + library, disabled };
-    });
-  }).sort((a, b) => a.label.localeCompare(b.label));
+  const options = latestAlbumOptions(frame, sources, albums);
   const chosen = options.find(option => option.key === value);
 
   return <label>Album for Latest Only
@@ -38,12 +30,14 @@ export function LatestAlbum({ frame, sources, api, value, onChange }) {
       <option value="">All enabled libraries</option>
       {value && !chosen && <option value={value}>Previously selected album is no longer shared</option>}
       {options.map(option => <option key={option.key} value={option.key}>
-        {option.label}{option.disabled ? ' (off on frame)' : ''}
+        {option.label}{option.partial ? ' (shared photos only)' : ''}{option.disabled ? ' (off on frame)' : ''}
       </option>)}
     </select>
     {value && (!chosen || chosen.disabled) ?
       <small>Playback waits until this album is shared and its library is enabled on the frame.</small> :
-      <small>Holds one photo until the next addition. All enabled libraries includes individually shared photos. Choose whole albums in Photos &amp; albums.</small>}
+      chosen?.partial ?
+      <small>Only Camera Uploads photos already shared individually or through albums can appear. To include every future upload, share the whole Camera Uploads collection under Photos &amp; albums.</small> :
+      <small>All enabled libraries includes shared albums, shared Camera Uploads and individually shared photos.</small>}
     {failed && <small role="alert">Some album names could not load. Reopen settings to retry.</small>}
   </label>;
 }

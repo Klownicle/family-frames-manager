@@ -1,3 +1,4 @@
+import { releaseAssignment } from './releaseAssignment.js';
 import { GitHubReleaseControls } from './GitHubReleaseControls.jsx';
 import { RemoteFrameControl } from './RemoteFrameControl.jsx';
 import { CachedFramePhotos, DeviceDetails } from './CachedFramePhotos.jsx';
@@ -105,11 +106,78 @@ function Thumbnail({ id, sourceId, api, alt = '' }) {
   return image?.identity === identity ? <img src={image.url} alt={alt} loading="lazy"/> : <div className="thumbnail-placeholder"><Icon size={27}/><span>{failed === identity ? 'Preview unavailable' : 'Loading…'}</span></div>;
 }
 
+function ReleaseAssignment({ api, frames, releases, loading, onUpdate }) {
+  const [frameId, setFrameId] = useState('');
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const frame = frames.find(item => item.id === frameId);
+  const pin = frame?.updatePinned ? frame.releaseId : '';
+  const selection = draft ?? pin;
+  const release = releases.find(item => item.id === selection);
+  const testing = release?.approved === false;
+  const unavailable = Boolean(selection && !release);
+  const savedTest = testing && pin === selection && frame?.testReleaseId === selection;
+
+  async function save(event) {
+    event.preventDefault();
+    if (!frame || saving || loading || unavailable) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const body = releaseAssignment(selection, releases);
+      const result = await api('/api/admin/frames/' + encode(frame.id), { method: 'PATCH', body });
+      onUpdate(result);
+      setDraft(null);
+      const message = !selection ? result.name + ' now follows the latest approved release.'
+        : body.allowUnapproved ? 'Test build ' + release.versionCode + ' assigned to ' + result.name + '. Other frames are unchanged.'
+        : result.name + ' is pinned to build ' + release.versionCode + '.';
+      setFeedback({ type: 'success', message });
+    } catch (error) {
+      setFeedback({ type: 'error', message: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <form className="panel rollout-panel" onSubmit={save}>
+    <div className="section-heading"><div>
+      <h2>Send to a frame</h2>
+      <p>Test an unapproved build on one frame, pin an approved version, or follow the latest approved release.</p>
+    </div></div>
+    <div className="rollout-fields">
+      <label>Frame<select required disabled={saving} value={frameId}
+        onChange={event => { setFrameId(event.target.value); setDraft(null); setFeedback(null); }}>
+        <option value="">Choose a frame</option>
+        {frames.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <label>Release<select value={selection} disabled={!frame || loading || saving}
+        onChange={event => { setDraft(event.target.value); setFeedback(null); }}>
+        <option value="">Follow latest approved release</option>
+        {unavailable && <option disabled value={selection}>Release unavailable</option>}
+        {releases.map(item => <option key={item.id} value={item.id}>
+          {item.versionName} · build {item.versionCode} · {item.approved ? 'Approved' : 'Unapproved (test only)'}
+        </option>)}
+      </select></label>
+      <button className="primary" disabled={saving || !frame || loading || unavailable || savedTest}>
+        {saving ? 'Saving...' : savedTest ? 'Test assigned' : testing ? 'Send test build' : 'Save update assignment'}
+      </button>
+    </div>
+    {testing && frame && <Notice type="info">
+      {savedTest ? 'Test frame' : 'Only this frame'} · <strong>{frame.name}</strong> · build {release.versionCode}.
+      {' '}This keeps the release unapproved. Installation requires confirmation on the frame.
+      {' '}Select Follow latest approved release and save to end testing. This will not downgrade the app.
+    </Notice>}
+    {feedback && <Notice type={feedback.type}>{feedback.message}</Notice>}
+  </form>;
+}
+
 function Updates({ api, frames, onUpdate }) {
-  const [releases, setReleases] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [uploadOpen, setUploadOpen] = useState(false); const [selectedFrame, setSelectedFrame] = useState(''); const [selectedRelease, setSelectedRelease] = useState('');
-  useEffect(()=>{const chosen=frames.find(f=>f.id===selectedFrame);setSelectedRelease(chosen?.updatePinned?chosen.releaseId||'':'');},[selectedFrame,frames]);
+  const [releases, setReleases] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [uploadOpen, setUploadOpen] = useState(false);
   useEffect(() => { const abort = new AbortController(); api('/api/admin/releases', { signal: abort.signal }).then(setReleases).catch(error => { if (error.name !== 'AbortError') setError(error.message); }).finally(() => { if (!abort.signal.aborted) setLoading(false); }); return () => abort.abort(); }, [api]);
-  return <><div className="page-heading"><div><p className="eyebrow">A little care, from anywhere</p><h1>Keep your frames up to date.</h1><p className="muted">Sync stable APKs from GitHub, approve a release, and let following frames receive it.</p></div><button className="primary" onClick={() => setUploadOpen(true)}><Icon name="update" size={18}/>Upload release</button></div><Notice>{error}</Notice><Notice type="success">{message}</Notice><div className="notice info">Pilot update flow: the frame verifies the app’s signature, package, version, and download hash. Installation currently requires confirmation on the frame; unattended updates are not enabled.</div><GitHubReleaseControls api={api} Notice={Notice} onChanged={async()=>setReleases(await api('/api/admin/releases'))}/><ManagerPolicyControls api={api} Notice={Notice} onSaved={async()=>{setReleases(await api('/api/admin/releases'));setMessage('Retention and assignment budgets saved.');}}/><div className="panel"><div className="section-heading"><div><h2>Available releases</h2><p>Download a verified copy to this computer. Downloading does not assign or install a release.</p></div></div>{loading ? <div className="loading">Loading releases…</div> : releases.length ? <ReleaseList releases={releases} api={api} Notice={Notice} onChanged={async()=>setReleases(await api('/api/admin/releases'))}/> : <Empty title="A fresh start.">Your signed app releases will appear here after you upload them.</Empty>}</div><form className="panel rollout-panel" onSubmit={async event => { event.preventDefault(); setBusy(true); setError(''); setMessage(''); try { const result = await api(`/api/admin/frames/${encode(selectedFrame)}`, { method: 'PATCH', body: { releaseId: selectedRelease || null } }); onUpdate(result); setMessage(selectedRelease ? `Release assigned to ${result.name}. It will be offered after the next successful sync.` : `${result.name} now follows the latest approved release.`); } catch (error) { setError(error.message); } finally { setBusy(false); } }}><div className="section-heading"><div><h2>Send to a frame</h2><p>Follow approved releases automatically, or pin a frame to a specific approved version.</p></div></div><div className="rollout-fields"><label>Frame<select required value={selectedFrame} onChange={event => setSelectedFrame(event.target.value)}><option value="">Choose a frame</option>{frames.map(frame => <option key={frame.id} value={frame.id}>{frame.name}</option>)}</select></label><label>Release<select value={selectedRelease} onChange={event => setSelectedRelease(event.target.value)}><option value="">Follow latest approved release</option>{releases.filter(release=>release.approved).map(release => <option value={release.id} key={release.id}>{release.versionName} · build {release.versionCode}</option>)}</select></label><button className="primary" disabled={busy || !selectedFrame}>{busy ? 'Saving…' : 'Save update assignment'}</button></div></form>{uploadOpen && <UploadRelease api={api} onClose={() => setUploadOpen(false)} onUploaded={release => { api('/api/admin/releases').then(setReleases).catch(error=>setError(error.message)); setUploadOpen(false); setMessage(`Version ${release.versionName} uploaded. Review and approve it before frames receive it.`); }}/>}</>;
+  return <><div className="page-heading"><div><p className="eyebrow">A little care, from anywhere</p><h1>Keep your frames up to date.</h1><p className="muted">Sync stable APKs from GitHub, approve a release, and let following frames receive it.</p></div><button className="primary" onClick={() => setUploadOpen(true)}><Icon name="update" size={18}/>Upload release</button></div><Notice>{error}</Notice><Notice type="success">{message}</Notice><div className="notice info">Pilot update flow: the frame verifies the app’s signature, package, version, and download hash. Installation currently requires confirmation on the frame; unattended updates are not enabled.</div><GitHubReleaseControls api={api} Notice={Notice} onChanged={async()=>setReleases(await api('/api/admin/releases'))}/><ManagerPolicyControls api={api} Notice={Notice} onSaved={async()=>{setReleases(await api('/api/admin/releases'));setMessage('Retention and assignment budgets saved.');}}/><div className="panel"><div className="section-heading"><div><h2>Available releases</h2><p>Download a verified copy to this computer. Downloading does not assign or install a release.</p></div></div>{loading ? <div className="loading">Loading releases…</div> : releases.length ? <ReleaseList releases={releases} api={api} Notice={Notice} onChanged={async()=>setReleases(await api('/api/admin/releases'))}/> : <Empty title="A fresh start.">Your signed app releases will appear here after you upload them.</Empty>}</div>
+    <ReleaseAssignment api={api} frames={frames} releases={releases} loading={loading} onUpdate={onUpdate}/>
+    {uploadOpen && <UploadRelease api={api} onClose={() => setUploadOpen(false)} onUploaded={release => { api('/api/admin/releases').then(setReleases).catch(error=>setError(error.message)); setUploadOpen(false); setMessage(`Version ${release.versionName} uploaded. Test it on one frame below or approve it for all following frames.`); }}/>}</>;
 }
 
 function UploadRelease({ api, onClose, onUploaded }) {
