@@ -11,11 +11,12 @@ public sealed class LatestPlayback(string directory)
     public static bool Assigned(Frame frame, string choice) =>
         choice == "" || FrameLibraries.Selections(frame).Any(selection =>
             selection.AlbumIds.Any(id => choice == selection.SourceId + "~" + id) ||
-            selection.ManagedUploads && choice == selection.SourceId + "~managed-uploads");
+            choice == selection.SourceId + "~managed-uploads");
 
     public sealed class Input
     {
         private readonly string? target;
+        private readonly string? partialCameraSource;
         internal Dictionary<string, Photo[]> Albums { get; } = [];
         internal List<Photo> Singles { get; } = [];
         public Input(Frame frame)
@@ -25,6 +26,22 @@ public sealed class LatestPlayback(string directory)
             if (!Assigned(frame, choice)) { target = ""; return; }
             var parts = choice.Split('~');
             target = frame.Libraries is null ? parts[1] : FrameLibraries.ScopedId(parts[0], parts[1]);
+            if (parts[1] == "managed-uploads" && !frame.DisabledSourceIds.Contains(parts[0]) &&
+                !FrameLibraries.Selections(frame).Any(s => s.SourceId == parts[0] && s.ManagedUploads))
+                partialCameraSource = parts[0];
+        }
+
+        // A virtual collection is a filter on existing access, never a grant.
+        // Match original IDs only within the correct source and keep the scoped device IDs.
+        internal async Task IncludeSharedUploads(Frame frame, IPhotoLibrary library,
+            IEnumerable<Photo> assigned, CancellationToken ct)
+        {
+            if (partialCameraSource is null || target is null) return;
+            var shared = assigned.Where(p => (p.SourceId ?? frame.SourceId) == partialCameraSource).ToArray();
+            if (shared.Length == 0) return;
+            var ids = await library.ManagedAssetIds(partialCameraSource, ct);
+            Albums[target] = shared.Where(p => ids.Contains(p.OriginalId ?? p.Id))
+                .Select(p => p with { AlbumName = "Camera uploads" }).ToArray();
         }
 
         public void Album(string id, Photo[] members)
@@ -91,12 +108,13 @@ public sealed class LatestPlayback(string directory)
             long batch = (prior?.Batch ?? 0) + 1;
             var eligible = assigned.Retainable(frame, collection).Select(p => p.Id).ToHashSet();
             var memberships = new Dictionary<string, Dictionary<string, long>>();
-            var ranks = new Dictionary<string, (Photo Photo, long Batch)>();
+            var ranks = new Dictionary<string, (Photo Photo, long Batch, int Position)>();
             bool changed = prior is null;
             void Visit(string key, IEnumerable<Photo> photos)
             {
                 var old = prior?.Memberships.GetValueOrDefault(key);
                 var group = memberships[key] = [];
+                int position = 0;
                 foreach (var photo in photos)
                 {
                     if (frame.DisabledSourceIds.Contains(photo.SourceId ?? frame.SourceId)) continue;
@@ -106,7 +124,8 @@ public sealed class LatestPlayback(string directory)
                     group[photo.Id] = rank;
                     changed |= rank == batch;
                     if (eligible.Contains(photo.Id) && (!ranks.TryGetValue(photo.Id, out var best) || rank > best.Batch))
-                        ranks[photo.Id] = (photo, rank);
+                        ranks[photo.Id] = (photo, rank, position);
+                    position++;
                 }
                 changed |= old?.Count != group.Count;
             }
@@ -114,6 +133,12 @@ public sealed class LatestPlayback(string directory)
             if (choice.Length == 0) Visit("direct", input.Singles);
             var winner = ranks.Values.OrderByDescending(item => item.Batch)
                 .ThenByDescending(item => item.Photo.AddedAt)
+                // A single import may have an identical timestamp for every photo.
+                .ThenByDescending(item => item.Photo.CaptureInstant ?? item.Photo.TakenAt)
+                // Match the mobile grid observed for exact ties. Immich's descending
+                // search reverses these IDs, and frame-scoped IDs are unrelated hashes.
+                .ThenBy(item => item.Photo.OriginalId ?? item.Photo.Id, StringComparer.Ordinal)
+                .ThenBy(item => item.Position)
                 .ThenBy(item => item.Photo.Id, StringComparer.Ordinal)
                 .Select(item => item.Photo).FirstOrDefault();
             // Only hold a previously displayed member, never a random runner-up.

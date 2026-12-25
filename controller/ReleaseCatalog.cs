@@ -6,9 +6,13 @@ namespace FamilyFrames;
 public sealed class ReleaseCatalog(StateStore store)
 {
     public const int MaxBytes=64*1024*1024;
-    public static Release? Offer(Database db,Frame frame)=>frame.UpdatePinned
-        ?db.Releases.FirstOrDefault(r=>r.Id==frame.ReleaseId&&r.Approved)
-        :db.Releases.Where(r=>r.Approved).OrderByDescending(r=>r.VersionCode).FirstOrDefault();
+    public static Release? Offer(Database db, Frame frame)
+    {
+        if (!frame.UpdatePinned)
+            return db.Releases.Where(r => r.Approved).OrderByDescending(r => r.VersionCode).FirstOrDefault();
+        return db.Releases.FirstOrDefault(r => r.Id == frame.ReleaseId &&
+            (r.Approved || r.Id == frame.TestReleaseId));
+    }
     public Release Approve(string id)
     {
         lock(store.ReleaseGate)return store.Change(db=>{int i=db.Releases.FindIndex(r=>r.Id==id);if(i<0)throw new ApiException(404,"Release not found.");if(!File.Exists(Path.Combine(store.ReleaseDirectory,id+".apk")))throw new ApiException(409,"The local APK copy is unavailable; synchronize it again before approval.");return db.Releases[i]=db.Releases[i] with{Approved=true,ApprovedAt=db.Releases[i].ApprovedAt??DateTimeOffset.UtcNow};});

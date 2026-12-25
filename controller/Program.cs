@@ -166,7 +166,7 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
     id = Security.Id(id);
     if (patch.ValueKind != JsonValueKind.Object) throw new ApiException(400, "Expected a frame object.");
     foreach (var property in patch.EnumerateObject())
-        if (property.Name is not ("name" or "sourceId" or "albumIds" or "photoIds" or "settings" or "releaseId")) throw new ApiException(400, "Unknown frame property.");
+        if (property.Name is not ("name" or "sourceId" or "albumIds" or "photoIds" or "settings" or "releaseId" or "allowUnapproved")) throw new ApiException(400, "Unknown frame property.");
     var prior = store.Frame(id);
     if(prior.Libraries is not null && patch.EnumerateObject().Any(p=>p.Name is "sourceId" or "albumIds" or "photoIds"))throw new ApiException(409,"Use this frame's library selections to change photo assignments.");
     string sourceId = patch.TryGetProperty("sourceId", out var sourceValue) ? Security.Id(Security.String(sourceValue)) : prior.SourceId;
@@ -189,11 +189,25 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
         if (index < 0) throw new ApiException(404, "Frame not found.");
         var old = db.Frames[index];
         if (old.ConfigVersion != prior.ConfigVersion || !db.Sources.Any(s => s.Id == sourceId && s.CollectionId == account.Source.CollectionId)) throw new ApiException(409, "Frame or source account changed; retry the request.");
-        string? releaseId = old.ReleaseId;
-        if (patch.TryGetProperty("releaseId", out var release))
+        string? releaseId = old.ReleaseId, testReleaseId = old.TestReleaseId;
+        bool assigning = patch.TryGetProperty("releaseId", out var release);
+        bool testing = patch.TryGetProperty("allowUnapproved", out var allow);
+        if (testing && (!assigning || release.ValueKind != JsonValueKind.String || allow.ValueKind != JsonValueKind.True))
+            throw new ApiException(400, "Test deployment requires one specific release.");
+        if (assigning)
         {
             releaseId = release.ValueKind == JsonValueKind.Null ? null : Security.Id(Security.String(release));
-            if (releaseId is not null && !db.Releases.Any(r => r.Id == releaseId)) throw new ApiException(400, "Unknown app release.");
+            testReleaseId = null;
+            if (releaseId is not null)
+            {
+                var selected = db.Releases.FirstOrDefault(r => r.Id == releaseId)
+                    ?? throw new ApiException(400, "Unknown app release.");
+                if (!selected.Approved && !testing)
+                    throw new ApiException(409, "Choose test deployment to offer an unapproved build to this frame.");
+                if (!File.Exists(Path.Combine(store.ReleaseDirectory, releaseId + ".apk")))
+                    throw new ApiException(409, "The local APK is unavailable. Synchronize the release again.");
+                if (!selected.Approved) testReleaseId = releaseId;
+            }
         }
         var settings = old.Settings;
         if (patch.TryGetProperty("settings", out var settingsPatch))
@@ -222,10 +236,11 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
             CacheSkipCollectionId = reshuffle ? null : old.CacheSkipCollectionId,
             AlbumAssignedAt = CachePolicy.AssignmentTimes(old.AlbumIds, nextAlbums, old.AlbumAssignedAt, assignedAt, sourceChanged),
             PhotoAssignedAt = CachePolicy.AssignmentTimes(old.PhotoIds, nextPhotos, old.PhotoAssignedAt, assignedAt, sourceChanged),
-            Settings = settings, ReleaseId = releaseId, UpdatePinned = patch.TryGetProperty("releaseId",out _) ? releaseId is not null : old.UpdatePinned, ConfigVersion = old.ConfigVersion + 1
+            Settings = settings, ReleaseId = releaseId, TestReleaseId = testReleaseId,
+            UpdatePinned = assigning ? releaseId is not null : old.UpdatePinned, ConfigVersion = old.ConfigVersion + 1
         };
         if (settings.LatestAlbum != old.Settings.LatestAlbum && !LatestPlayback.Assigned(updated, settings.LatestAlbum))
-            throw new ApiException(400, "Choose a whole album already shared with this frame.");
+            throw new ApiException(400, "Choose a shared album or Camera uploads from an attached library.");
         return db.Frames[index] = updated;
     });
     return Results.Ok(result.Public());

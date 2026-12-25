@@ -113,6 +113,12 @@ public sealed class FrameLibraryLease : IDisposable
             var result = key.Album == "managed-uploads" ? await source.Library.ManagedPhotos(ct) : await source.Library.AlbumPhotos(key.Album, ct);
             return result.Select(photo => Map(source, photo)).ToArray();
         }
+        public Task<HashSet<string>> ManagedAssetIds(string sourceId, CancellationToken ct)
+        {
+            if (!selections.Any(selection => selection.SourceId == sourceId))
+                return Task.FromResult(new HashSet<string>());
+            return sources[sourceId].Library.ManagedAssetIds(sourceId, ct);
+        }
         public async Task<Photo?> Photo(string id, CancellationToken ct, bool fresh = false)
         {
             if (!photos.TryGetValue(id, out var key)) return null;

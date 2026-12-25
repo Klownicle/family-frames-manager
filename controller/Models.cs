@@ -152,13 +152,15 @@ public sealed record Frame
     public FrameSettings Settings { get; init; } = new();
     public string? ReleaseId { get; init; }
     public bool UpdatePinned {get;init;}
+    // Only a deliberate administrator test assignment may bypass catalog approval.
+    public string? TestReleaseId { get; init; }
     public DateTimeOffset? LastSeen { get; init; }
     public Heartbeat? Heartbeat { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public string? EnrollmentHash { get; init; }
     public DateTimeOffset? EnrollmentExpiresAt { get; init; }
     public long ConfigVersion { get; init; } = 1;
-    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, rotation = LibraryRotation.Describe(this), ReleaseId, UpdatePinned, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
+    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, rotation = LibraryRotation.Describe(this), ReleaseId, UpdatePinned, TestReleaseId, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
 }
 public sealed record Source
 {
@@ -194,7 +196,8 @@ public sealed record Database
 public sealed record Album(string Id, string Name, int AssetCount, string? ThumbnailAssetId);
 public sealed record Photo(string Id, string? AlbumName, DateTimeOffset? TakenAt, string? Description,
     [property: JsonIgnore] DateTimeOffset? AddedAt = null, string? MediaRevision = null,
-    [property: JsonIgnore] bool? IsEdited = null, string? SourceId = null, string? SourceName = null, [property: JsonIgnore] string? OriginalId = null);
+    [property: JsonIgnore] bool? IsEdited = null, string? SourceId = null, string? SourceName = null, [property: JsonIgnore] string? OriginalId = null,
+    [property: JsonIgnore] DateTimeOffset? CaptureInstant = null);
 // Anonymous geometry only. No face/person identifiers, names or raw upstream objects.
 public sealed record FocusRegion(double Left, double Top, double Right, double Bottom, double ImageAspectRatio);
 public sealed record Media(byte[] Bytes, string ContentType);

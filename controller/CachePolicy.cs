@@ -52,6 +52,8 @@ public static class CachePolicy
                 ? current with { Explicit = true, DirectSharedAt = assigned }
                 : new(photo, true, null, assigned);
         }
+        if (arrivals is not null)
+            await arrivals.IncludeSharedUploads(frame, library, selected.Values.Select(c => c.Photo), ct);
         return new AssignmentSnapshot(selected) { Arrivals = arrivals };
     }
 

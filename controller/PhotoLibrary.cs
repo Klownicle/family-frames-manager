@@ -15,6 +15,8 @@ public interface IPhotoLibrary
     Task<Photo?> Photo(string id, CancellationToken ct, bool fresh = false);
     Task<Media> Preview(string id, CancellationToken ct);
     Task<Photo[]> ManagedPhotos(CancellationToken ct) => Task.FromResult(Array.Empty<Photo>());
+    async Task<HashSet<string>> ManagedAssetIds(string sourceId, CancellationToken ct) =>
+        (await ManagedPhotos(ct)).Select(photo => photo.Id).ToHashSet(StringComparer.Ordinal);
     Task<FocusRegion?> Focus(Photo photo, CancellationToken ct) => Task.FromResult<FocusRegion?>(null);
     async Task<Media> Preview(string id, CancellationToken ct, string? mediaRevision)
     {
@@ -227,8 +229,10 @@ public sealed class ImmichLibrary : IPhotoLibrary, IDisposable
         string? description = asset.TryGetProperty("exifInfo", out var exif) && exif.ValueKind == JsonValueKind.Object ? Text(exif, "description") : null;
         DateTimeOffset? taken = DateTimeOffset.TryParse(Text(asset, "localDateTime") ?? Text(asset, "fileCreatedAt"), out var date) ? date : null;
         DateTimeOffset? added = DateTimeOffset.TryParse(Text(asset, "createdAt"), out var uploaded) ? uploaded : null;
+        // localDateTime may be a day-only value. Preserve the file instant for same-upload ties.
+        DateTimeOffset? capture = DateTimeOffset.TryParse(Text(asset, "fileCreatedAt"), out var instant) ? instant : taken;
         bool? edited = asset.TryGetProperty("isEdited", out var editValue) && editValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? editValue.GetBoolean() : null;
-        return new(Security.Id(Text(asset, "id")), albumName, taken, description is null ? null : description[..Math.Min(description.Length, 500)], added, FocusPolicy.MediaRevision(asset), edited);
+        return new(Security.Id(Text(asset, "id")), albumName, taken, description is null ? null : description[..Math.Min(description.Length, 500)], added, FocusPolicy.MediaRevision(asset), edited, CaptureInstant: capture);
     }
     private static bool IsTrue(JsonElement e, string key) => e.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
     public void Dispose() => client.Dispose();
