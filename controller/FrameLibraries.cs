@@ -60,7 +60,7 @@ public sealed class FrameLibraryLease : IDisposable
                     PhotoIds = enabled.SelectMany(s => s.PhotoIds.Select(id => FrameLibraries.ScopedId(s.SourceId, id))).ToArray(),
                     AlbumAssignedAt = null, PhotoAssignedAt = null
                 };
-                Library = new CombinedLibrary(enabled, leases);
+                Library = new CombinedLibrary(enabled, leases, frame.Settings.Order == "latest" ? frame.Settings.LatestAlbum : "");
             }
             EnsureCurrent();
         }
@@ -89,11 +89,17 @@ public sealed class FrameLibraryLease : IDisposable
         private readonly Dictionary<string, (string Source, string Album)> albums = [];
         public bool Configured => sources.Values.All(s => s.Library.Configured);
         public string Mode => "combined";
-        public CombinedLibrary(LibrarySelection[] selections, SourceLibraries.Lease[] leases)
+        public CombinedLibrary(LibrarySelection[] selections, SourceLibraries.Lease[] leases, string latestAlbum)
         {
             this.selections = selections; sources = leases.ToDictionary(s => s.Source.Id);
             foreach (var s in selections)
             {
+                // Resolve the admin's static choice without adding it to the ordinary album list.
+                if (latestAlbum.StartsWith(s.SourceId + "~", StringComparison.Ordinal))
+                {
+                    string choice = latestAlbum[(s.SourceId.Length + 1)..];
+                    albums[FrameLibraries.ScopedId(s.SourceId, choice)] = (s.SourceId, choice);
+                }
                 foreach (string id in s.PhotoIds) photos[FrameLibraries.ScopedId(s.SourceId, id)] = (s.SourceId, id);
                 foreach (string id in s.AlbumIds) albums[FrameLibraries.ScopedId(s.SourceId, id)] = (s.SourceId, id);
                 if (s.ManagedUploads) albums[FrameLibraries.ScopedId(s.SourceId, "managed-uploads")] = (s.SourceId, "managed-uploads");

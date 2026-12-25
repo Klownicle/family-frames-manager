@@ -132,7 +132,10 @@ app.MapPatch("/api/admin/sources/{id}", async (string id, JsonElement patch, Can
         db.Sources[index] = result;
         if (keyChanged)
             for (int i = 0; i < db.Frames.Count; i++)
-                if (FrameLibraries.Contains(db.Frames[i], id)) db.Frames[i] = HiddenPolicy.Reset(db.Frames[i], FrameLibraries.Collection(db.Frames[i], db)) with { ConfigVersion = db.Frames[i].ConfigVersion + 1 };
+                if (FrameLibraries.Contains(db.Frames[i], id)) db.Frames[i] = HiddenPolicy.Reset(db.Frames[i], FrameLibraries.Collection(db.Frames[i], db)) with {
+                    LatestAccess = db.Frames[i].Settings.LatestAlbum.StartsWith(id + "~", StringComparison.Ordinal)
+                        ? "shared" : db.Frames[i].LatestAccess,
+                    ConfigVersion = db.Frames[i].ConfigVersion + 1 };
         return result;
     });
     sources.Prune();
@@ -161,12 +164,23 @@ app.MapPost("/api/admin/frames", (CreateFrame request) =>
     store.Change(db => { if (db.Frames.Count >= 100) throw new ApiException(400, "Pilot limit is 100 frames."); if (!db.Sources.Any(s => s.Id == frame.SourceId)) throw new ApiException(400, "Unknown source account."); db.Frames.Add(frame); return true; });
     return Results.Created("/api/admin/frames/" + frame.Id, new { frame = frame.Public(), token });
 });
+app.MapGet("/api/admin/frames/{id}/latest-album", async (string id, string choice, CancellationToken ct) =>
+{
+    var frame = store.Frame(Security.Id(id));
+    var (source, album) = LatestPlayback.Parse(choice);
+    var selection = FrameLibraries.Selections(frame).FirstOrDefault(l => l.SourceId == source)
+        ?? throw new ApiException(400, "Choose an attached library.");
+    using var lease = sources.Acquire(source);
+    string scope = await LatestPlayback.SelectionScope(selection, album, lease.Library, ct);
+    sources.EnsureCurrent(lease.Source);
+    return Results.Ok(new { scope });
+});
 app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, CancellationToken ct) =>
 {
     id = Security.Id(id);
     if (patch.ValueKind != JsonValueKind.Object) throw new ApiException(400, "Expected a frame object.");
     foreach (var property in patch.EnumerateObject())
-        if (property.Name is not ("name" or "sourceId" or "albumIds" or "photoIds" or "settings" or "releaseId" or "allowUnapproved")) throw new ApiException(400, "Unknown frame property.");
+        if (property.Name is not ("name" or "sourceId" or "albumIds" or "photoIds" or "settings" or "releaseId" or "allowUnapproved" or "expectedLatestAccess")) throw new ApiException(400, "Unknown frame property.");
     var prior = store.Frame(id);
     if(prior.Libraries is not null && patch.EnumerateObject().Any(p=>p.Name is "sourceId" or "albumIds" or "photoIds"))throw new ApiException(409,"Use this frame's library selections to change photo assignments.");
     string sourceId = patch.TryGetProperty("sourceId", out var sourceValue) ? Security.Id(Security.String(sourceValue)) : prior.SourceId;
@@ -183,9 +197,35 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
     if (photoIds is not null)
         foreach (var photoId in photoIds)
             if (await library.Photo(photoId, ct) is null) throw new ApiException(400, "One or more selections are not available photos.");
+    // Resolve only an explicit administrator selection. Other edits and old saved
+    // Camera Uploads filters cannot silently expand a frame's access.
+    string access = sourceChanged ? "shared" : prior.LatestAccess;
+    Source? checkedSource = null;
+    if (patch.TryGetProperty("settings", out var changes) && changes.ValueKind == JsonValueKind.Object &&
+        changes.TryGetProperty("latestAlbum", out var pick))
+    {
+        string choice = Security.String(pick) ?? throw new ApiException(400, "Choose an album or all assigned photos.");
+        access = "shared";
+        if (choice.Length != 0)
+        {
+            var (source, album) = LatestPlayback.Parse(choice);
+            var selection = prior.Libraries is null
+                ? new LibrarySelection { SourceId = sourceId, AlbumIds = albumIds ?? (sourceChanged ? [] : prior.AlbumIds),
+                    PhotoIds = photoIds ?? (sourceChanged ? [] : prior.PhotoIds) }
+                : prior.Libraries.FirstOrDefault(l => l.SourceId == source);
+            if (selection?.SourceId != source) throw new ApiException(400, "Choose an attached library.");
+            using var lease = sources.Acquire(source);
+            checkedSource = lease.Source;
+            access = await LatestPlayback.SelectionScope(selection, album, lease.Library, ct);
+        }
+        if (patch.TryGetProperty("expectedLatestAccess", out var expected) && Security.String(expected) != access)
+            throw new ApiException(409, "Album sharing changed. Choose the album again to review its access.");
+    }
     var result = store.Change(db =>
     {
         int index = db.Frames.FindIndex(f => f.Id == id);
+        if (checkedSource is not null && !db.Sources.Any(s => s.Id == checkedSource.Id && s.CollectionId == checkedSource.CollectionId))
+            throw new ApiException(409, "The selected library changed. Choose the album again.");
         if (index < 0) throw new ApiException(404, "Frame not found.");
         var old = db.Frames[index];
         if (old.ConfigVersion != prior.ConfigVersion || !db.Sources.Any(s => s.Id == sourceId && s.CollectionId == account.Source.CollectionId)) throw new ApiException(409, "Frame or source account changed; retry the request.");
@@ -236,11 +276,9 @@ app.MapPatch("/api/admin/frames/{id}", async (string id, JsonElement patch, Canc
             CacheSkipCollectionId = reshuffle ? null : old.CacheSkipCollectionId,
             AlbumAssignedAt = CachePolicy.AssignmentTimes(old.AlbumIds, nextAlbums, old.AlbumAssignedAt, assignedAt, sourceChanged),
             PhotoAssignedAt = CachePolicy.AssignmentTimes(old.PhotoIds, nextPhotos, old.PhotoAssignedAt, assignedAt, sourceChanged),
-            Settings = settings, ReleaseId = releaseId, TestReleaseId = testReleaseId,
+            Settings = settings, LatestAccess = access, ReleaseId = releaseId, TestReleaseId = testReleaseId,
             UpdatePinned = assigning ? releaseId is not null : old.UpdatePinned, ConfigVersion = old.ConfigVersion + 1
         };
-        if (settings.LatestAlbum != old.Settings.LatestAlbum && !LatestPlayback.Assigned(updated, settings.LatestAlbum))
-            throw new ApiException(400, "Choose a shared album or Camera uploads from an attached library.");
         return db.Frames[index] = updated;
     });
     return Results.Ok(result.Public());
@@ -276,7 +314,8 @@ app.MapPut("/api/admin/frames/{id}/libraries", async (string id, JsonElement req
         int i=db.Frames.FindIndex(f=>f.Id==id);if(i<0)throw new ApiException(404,"Frame not found.");var old=db.Frames[i];
         if(old.ConfigVersion!=prior.ConfigVersion || generations.Any(p=>!db.Sources.Any(s=>s.Id==p.Key&&s.CollectionId==p.Value)))throw new ApiException(409,"Frame or library changed; refresh and retry.");
         bool changed=FrameLibraries.Signature(FrameLibraries.Selections(old))!=FrameLibraries.Signature(normalized);
-        var next=old with {Libraries=normalized.ToArray(), SourceId=normalized[0].SourceId, AlbumIds=normalized[0].AlbumIds,PhotoIds=normalized[0].PhotoIds,
+        var next=old with {Libraries=normalized.ToArray(),
+            LatestAccess=normalized.Any(l=>old.Settings.LatestAlbum.StartsWith(l.SourceId+"~",StringComparison.Ordinal))?old.LatestAccess:"shared", SourceId=normalized[0].SourceId, AlbumIds=normalized[0].AlbumIds,PhotoIds=normalized[0].PhotoIds,
             Settings=overrides is null?old.Settings:old.Settings with{LibraryOverrides=overrides},
             DisabledSourceIds=FrameLibraries.KeepOneEnabled(normalized,old.DisabledSourceIds),
             CacheSelectionSeed=changed?Security.Token():old.CacheSelectionSeed,CacheSkippedPhotos=changed?[]:old.CacheSkippedPhotos,ConfigVersion=old.ConfigVersion+1};
@@ -411,6 +450,10 @@ app.MapGet("/api/frame/manifest", async (int? protocol, string? online, string? 
         account.EnsureCurrent();
         Unchanged(context, store, frame);
     });
+    // Clients without static playback support rotate the primary cache.
+    // Never include Latest Only exceptions in those older manifests.
+    if (protocol is not >= 3 || frame.Heartbeat?.VersionCode is > 0 and < 47)
+        top = top.Where(p => assigned.NormallyShared(p.Id)).ToArray();
     var photos = LatestPlayback.Prioritize(assigned.Select(frame, account.Source.CollectionId, legacyDaySelection: !modern),
         top, frame.Settings.MaxCachePhotos);
     var dayPhotos = modern ? assigned.TodayBuffer(frame,account.Source.CollectionId,photos) : Array.Empty<Photo>();
@@ -554,7 +597,8 @@ app.MapPost("/api/frame/hidden", async (HiddenRequest request, HttpContext conte
     if (desired && !HiddenPolicy.Matches(frame, collectionId, photoId, true))
     {
         var assigned = await CachePolicy.Eligible(frame, account.Library, context.RequestAborted);
-        if (assigned.Find(photoId) is null || await account.Library.Photo(photoId, context.RequestAborted, true) is null)
+        if ((!assigned.NormallyShared(photoId) && !latest.Pinned(frame, collectionId, assigned).Any(photo => photo.Id == photoId)) ||
+            await account.Library.Photo(photoId, context.RequestAborted, true) is null)
             throw new ApiException(404, "Photo is not currently available to this frame.");
     }
     var updated = store.Change(db =>

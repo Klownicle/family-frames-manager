@@ -154,13 +154,15 @@ public sealed record Frame
     public bool UpdatePinned {get;init;}
     // Only a deliberate administrator test assignment may bypass catalog approval.
     public string? TestReleaseId { get; init; }
+    // Manager-only permission. Existing installations retain the previous shared-only scope.
+    public string LatestAccess { get; init; } = "shared";
     public DateTimeOffset? LastSeen { get; init; }
     public Heartbeat? Heartbeat { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public string? EnrollmentHash { get; init; }
     public DateTimeOffset? EnrollmentExpiresAt { get; init; }
     public long ConfigVersion { get; init; } = 1;
-    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, rotation = LibraryRotation.Describe(this), ReleaseId, UpdatePinned, TestReleaseId, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
+    public object Public() => new { Id, Name, SourceId, AlbumIds, PhotoIds, Libraries = FrameLibraries.Selections(this), DisabledSourceIds, Settings, rotation = LibraryRotation.Describe(this), ReleaseId, UpdatePinned, TestReleaseId, LatestAccess, LastSeen, Online = LastSeen > DateTimeOffset.UtcNow.AddSeconds(-90), Heartbeat, CreatedAt };
 }
 public sealed record Source
 {

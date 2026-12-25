@@ -53,7 +53,7 @@ public static class CachePolicy
                 : new(photo, true, null, assigned);
         }
         if (arrivals is not null)
-            await arrivals.IncludeSharedUploads(frame, library, selected.Values.Select(c => c.Photo), ct);
+            await arrivals.IncludeChoice(frame, library, selected.ContainsKey, ct);
         return new AssignmentSnapshot(selected) { Arrivals = arrivals };
     }
 
@@ -62,7 +62,8 @@ public static class CachePolicy
         internal LatestPlayback.Input? Arrivals { get; init; }
         private readonly Dictionary<string, Candidate> candidates;
         internal AssignmentSnapshot(Dictionary<string, Candidate> candidates) { this.candidates = candidates; }
-        public Photo? Find(string id) => candidates.TryGetValue(id, out var candidate) ? candidate.Photo : null;
+        internal bool NormallyShared(string id) => candidates.ContainsKey(id);
+        public Photo? Find(string id) => candidates.TryGetValue(id, out var candidate) ? candidate.Photo : Arrivals?.Find(id);
         public Photo[] Retainable(Frame frame,string collectionId)
         {
             var hidden=HiddenPolicy.Entries(frame,collectionId);

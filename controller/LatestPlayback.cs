@@ -8,40 +8,75 @@ public sealed class LatestPlayback(string directory)
     private readonly object gate = new();
     private readonly Dictionary<string, Snapshot> active = [];
 
-    public static bool Assigned(Frame frame, string choice) =>
-        choice == "" || FrameLibraries.Selections(frame).Any(selection =>
-            selection.AlbumIds.Any(id => choice == selection.SourceId + "~" + id) ||
-            choice == selection.SourceId + "~managed-uploads");
+    public static (string SourceId, string AlbumId) Parse(string choice)
+    {
+        var parts = choice.Split('~');
+        if (parts.Length != 2 || Security.Id(parts[0]) != parts[0] ||
+            (parts[1] != "managed-uploads" && Security.Id(parts[1]) != parts[1]))
+            throw new ApiException(400, "Choose an album from an attached library.");
+        return (parts[0], parts[1]);
+    }
+
+    public static async Task<string> SelectionScope(LibrarySelection selection, string albumId,
+        IPhotoLibrary library, CancellationToken ct)
+    {
+        bool camera = albumId == "managed-uploads";
+        if (!camera && !(await library.Albums(ct)).Any(a => a.Id == albumId))
+            throw new ApiException(400, "That album is unavailable in the chosen library.");
+        if (camera ? selection.ManagedUploads : selection.AlbumIds.Contains(albumId)) return "shared";
+        if (selection.PhotoIds.Length > 0)
+        {
+            var direct = selection.PhotoIds.ToHashSet(StringComparer.Ordinal);
+            var members = camera ? await library.ManagedPhotos(ct) : await library.AlbumPhotos(albumId, ct);
+            if (members.Any(p => direct.Contains(p.Id))) return "selected";
+        }
+        return "album";
+    }
 
     public sealed class Input
     {
         private readonly string? target;
-        private readonly string? partialCameraSource;
+        private readonly string? source;
+        private readonly string? album;
+        private readonly Dictionary<string, Photo> extra = [];
         internal Dictionary<string, Photo[]> Albums { get; } = [];
         internal List<Photo> Singles { get; } = [];
+        internal Photo? Find(string id) => extra.GetValueOrDefault(id);
         public Input(Frame frame)
         {
             string choice = frame.Settings.LatestAlbum;
             if (choice.Length == 0) return;
-            if (!Assigned(frame, choice)) { target = ""; return; }
-            var parts = choice.Split('~');
-            target = frame.Libraries is null ? parts[1] : FrameLibraries.ScopedId(parts[0], parts[1]);
-            if (parts[1] == "managed-uploads" && !frame.DisabledSourceIds.Contains(parts[0]) &&
-                !FrameLibraries.Selections(frame).Any(s => s.SourceId == parts[0] && s.ManagedUploads))
-                partialCameraSource = parts[0];
+            (source, album) = Parse(choice);
+            if (!FrameLibraries.Contains(frame, source) || frame.DisabledSourceIds.Contains(source))
+            {
+                target = "";
+                return;
+            }
+            target = frame.Libraries is null ? album : FrameLibraries.ScopedId(source, album);
         }
 
-        // A virtual collection is a filter on existing access, never a grant.
-        // Match original IDs only within the correct source and keep the scoped device IDs.
-        internal async Task IncludeSharedUploads(Frame frame, IPhotoLibrary library,
-            IEnumerable<Photo> assigned, CancellationToken ct)
+        // Only the pinned result can pass the media endpoint. The other members never
+        // enter the ordinary sample, secondary retention or any rotating playback pool.
+        internal async Task IncludeChoice(Frame frame, IPhotoLibrary library, Func<string, bool> shared, CancellationToken ct)
         {
-            if (partialCameraSource is null || target is null) return;
-            var shared = assigned.Where(p => (p.SourceId ?? frame.SourceId) == partialCameraSource).ToArray();
-            if (shared.Length == 0) return;
-            var ids = await library.ManagedAssetIds(partialCameraSource, ct);
-            Albums[target] = shared.Where(p => ids.Contains(p.OriginalId ?? p.Id))
-                .Select(p => p with { AlbumName = "Camera uploads" }).ToArray();
+            if (string.IsNullOrEmpty(target) || Albums.ContainsKey(target)) return;
+            bool camera = album == "managed-uploads";
+            if (!camera && frame.LatestAccess == "shared" && frame.PhotoIds.Length == 0) return;
+            var members = camera && frame.Libraries is null
+                ? await library.ManagedPhotos(ct) : await library.AlbumPhotos(target, ct);
+            var direct = frame.PhotoIds.ToHashSet(StringComparer.Ordinal);
+            // Direct picks narrow the chosen collection, including when the admin
+            // changes a whole share to a partial share after picking the album.
+            bool subset = frame.LatestAccess == "selected" || members.Any(p => direct.Contains(p.Id));
+            foreach (var photo in members)
+            {
+                if ((photo.SourceId ?? frame.SourceId) != source) continue;
+                if (subset && !direct.Contains(photo.Id)) continue;
+                // Preserve legacy Camera Uploads filters without granting new access.
+                if (!subset && frame.LatestAccess != "album" && !(camera && shared(photo.Id))) continue;
+                extra[photo.Id] = photo;
+            }
+            Albums[target] = extra.Values.ToArray();
         }
 
         public void Album(string id, Photo[] members)
@@ -52,6 +87,16 @@ public sealed class LatestPlayback(string directory)
         public void Direct(Photo photo)
         {
             if (target is null) Singles.Add(photo);
+        }
+
+        internal HashSet<string> EligibleIds(Frame frame, string collection, CachePolicy.AssignmentSnapshot assigned)
+        {
+            var eligible = assigned.Retainable(frame, collection).Select(p => p.Id).ToHashSet();
+            var hidden = HiddenPolicy.Entries(frame, collection);
+            var skipped = frame.CacheSkipCollectionId == collection ? frame.CacheSkippedPhotos.ToHashSet() : [];
+            foreach (string id in extra.Keys)
+                if (!hidden.ContainsKey(id) && !skipped.Contains(id)) eligible.Add(id);
+            return eligible;
         }
     }
 
@@ -106,7 +151,7 @@ public sealed class LatestPlayback(string directory)
             string choice = frame.Settings.LatestAlbum;
             if (prior?.Collection != collection || prior.Choice != choice) prior = null;
             long batch = (prior?.Batch ?? 0) + 1;
-            var eligible = assigned.Retainable(frame, collection).Select(p => p.Id).ToHashSet();
+            var eligible = input.EligibleIds(frame, collection, assigned);
             var memberships = new Dictionary<string, Dictionary<string, long>>();
             var ranks = new Dictionary<string, (Photo Photo, long Batch, int Position)>();
             bool changed = prior is null;
@@ -160,7 +205,7 @@ public sealed class LatestPlayback(string directory)
         {
             var prior = Read(frame.Id);
             if (prior?.Collection != collection || prior.Choice != frame.Settings.LatestAlbum) return [];
-            var eligible = assigned.Retainable(frame, collection).Select(p => p.Id).ToHashSet();
+            var eligible = input.EligibleIds(frame, collection, assigned);
             var allowed = input.Albums.Values.SelectMany(group => group).Concat(input.Singles)
                 .Where(p => prior.Top.Contains(p.Id) && eligible.Contains(p.Id) && !frame.DisabledSourceIds.Contains(p.SourceId ?? frame.SourceId)).DistinctBy(p => p.Id).ToDictionary(p => p.Id);
             return prior.Top.Where(allowed.ContainsKey).Select(id => allowed[id]).ToArray();
