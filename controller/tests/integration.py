@@ -275,7 +275,28 @@ def main():
         wid, wt = watch["frame"]["id"], watch["token"]
         path = "/api/admin/frames/" + wid
         choice = watch["frame"]["sourceId"] + "~" + ALBUM1
-        request("PATCH", path, {"settings": {"latestAlbum": choice}}, token, expected=400)
+        request("PATCH", path, {"settings": {"latestAlbum": DEFAULT_SOURCE+"~"+ALBUM3}}, token, expected=400)
+        request("PATCH", path, {"settings": {"latestAlbum": ALBUM2+"~"+ALBUM1}}, token, expected=400)
+        request("GET", path+"/latest-album?choice="+choice, bearer=wt, expected=401)
+        assert request("GET", path+"/latest-album?choice="+choice, bearer=token)["scope"] == "album"
+        request("PATCH", path, {"settings": {"latestAlbum":choice},"expectedLatestAccess":"selected"}, token, expected=409)
+        grant=request("PATCH", path, {"settings":{"order":"latest","latestAlbum":choice},"expectedLatestAccess":"album"}, token)
+        assert grant["latestAccess"]=="album" and not grant["albumIds"] and not grant["photoIds"]
+        def static_view():
+            return request("GET","/api/frame/manifest?protocol=3",bearer=wt)
+        assert request("GET","/api/frame/manifest?protocol=2",bearer=wt)["photos"] == []
+        single=static_view()
+        assert [p["id"] for p in single["photos"]]==[PHOTO1] and single["playback"]["latestId"]==PHOTO1
+        old_url=single["photos"][0]["imageUrl"]
+        request("GET",old_url,bearer=wt,raw=True)
+        request("POST","/api/frame/playback-order",{"order":"shuffle"},wt)
+        assert static_view()["photos"]==[]
+        request("GET",old_url,bearer=wt,expected=404)
+        request("POST","/api/frame/playback-order",{"order":"latest"},wt)
+        assert static_view()["playback"]["latestId"]==PHOTO1
+        request("PATCH",path,{"settings":{"latestAlbum":""}},token)
+        assert static_view()["playback"]["total"]==0
+        checks.append("Admin-only static grant for an unassigned album expires outside Latest Only and never edits regular assignments")
         request("PATCH", path, {"albumIds": [ALBUM1], "settings": {"latestAlbum": choice, "maxCachePhotos": 1}}, token)
         request("POST", "/api/frame/settings", {"changes": {"latestAlbum": ""}, "expected": {"latestAlbum": choice}}, wt, expected=400)
         request("POST", "/api/frame/playback-order", {"order": "latest"}, wt)
@@ -292,7 +313,7 @@ def main():
         request("PATCH", path, {"settings": {"latestAlbum": ""}}, token)
         assert latest_manifest()["playback"]["latestId"] == PHOTO2
         request("DELETE", path, bearer=token, expected=204)
-        checks.append("Latest Only pins one downloadable photo, rejects unshared and device picker edits, waits on removal and supports all enabled libraries")
+        checks.append("Latest Only pins one photo, rejects unknown albums and device picker edits, waits on revocation and supports assigned-only playback")
         hidden_frame = request("POST", "/api/admin/frames", {"name": "Hidden-photo fixture"}, token, expected=201)
         hid, ht = hidden_frame["frame"]["id"], hidden_frame["token"]
         request("PATCH", "/api/admin/frames/" + hid, {"photoIds": [PHOTO1, PHOTO2], "settings": {"maxCachePhotos": 1}}, token)
@@ -813,6 +834,31 @@ def main():
         def camera_view():
             return request("GET", "/api/frame/manifest?protocol=3", bearer=cam_token)
         camera_choice = DEFAULT_SOURCE + "~managed-uploads"
+        request("PATCH",camera_path,{"settings":{"order":"latest","latestAlbum":camera_choice},"photoIds":[PHOTO2]},token)
+        camera_only=camera_view()
+        assert camera_only["playback"]["latestId"]==PHOTO1 and {p["id"] for p in camera_only["photos"]}=={PHOTO1,PHOTO2}
+        camera_url=camera_only["photos"][0]["imageUrl"]
+        request("GET",camera_url,bearer=cam_token,raw=True)
+        request("PATCH",camera_path,{"settings":{"latestAlbum":""}},token)
+        assert camera_view()["playback"]["latestId"]==PHOTO2
+        request("GET",camera_url,bearer=cam_token,expected=404)
+        partial_choice=DEFAULT_SOURCE+"~"+ALBUM1
+        assert request("GET",camera_path+"/latest-album?choice="+partial_choice,bearer=token)["scope"]=="selected"
+        request("PATCH",camera_path,{"settings":{"latestAlbum":partial_choice}},token)
+        assert camera_view()["playback"]["latestId"]==PHOTO2
+        request("GET",camera_url,bearer=cam_token,expected=404)
+        request("PATCH",camera_path,{"albumIds":[ALBUM1],"photoIds":[],"settings":{"latestAlbum":partial_choice}},token)
+        request("PATCH",camera_path,{"albumIds":[],"photoIds":[PHOTO2]},token)
+        assert camera_view()["playback"]["latestId"]==PHOTO2
+        request("PATCH",camera_path,{"photoIds":[]},token)
+        assert camera_view()["playback"]["total"]==0
+        request("PATCH",camera_path,{"settings":{"latestAlbum":partial_choice}},token)
+        only=camera_view()
+        assert len(only["photos"])==1 and only["playback"]["total"]==1
+        member=only["photos"][0]
+        other_id=PHOTO1 if member["id"]==PHOTO2 else PHOTO2
+        request("GET",member["imageUrl"].replace(member["id"],other_id),bearer=cam_token,expected=404)
+        checks.append("Unassigned Camera Uploads overrides only static mode and a partially selected real album stays limited")
         request("PATCH", camera_path, {"settings":{"order":"latest","latestAlbum":camera_choice},"photoIds":[PHOTO1]}, token)
         assert camera_view()["playback"]["latestId"] == PHOTO1
         request("PATCH", camera_path, {"photoIds":[PHOTO2]}, token)
@@ -822,10 +868,20 @@ def main():
         request("PUT", camera_path+"/libraries", [partial, other], token)
         assert camera_view()["playback"]["total"] == 0  # PHOTO1 shared only on other source
         request("PUT", camera_path+"/libraries", [{**partial,"albumIds":[ALBUM1]}, other], token)
+        # Removing the last direct selection cannot broaden the previous restricted grant.
+        assert camera_view()["playback"]["total"]==0
+        # An explicit admin pick has priority over incidental album overlap.
+        assert request("GET",camera_path+"/latest-album?choice="+camera_choice,bearer=token)["scope"]=="album"
+        request("PATCH",camera_path,{"settings":{"latestAlbum":camera_choice}},token)
+        request("PUT",camera_path+"/libraries",[partial,other],token)
         result = camera_view()
         assert result["photos"][0]["id"] == result["playback"]["latestId"]
         assert result["photos"][0]["sourceId"] == DEFAULT_SOURCE and result["photos"][0]["albumName"] == "Camera uploads"
         request("GET", result["photos"][0]["imageUrl"], bearer=cam_token, raw=True)
+        request("PATCH",camera_path,{"settings":{"order":"shuffle"}},token)
+        assert result["playback"]["latestId"] not in {p["id"] for p in camera_view()["photos"]}
+        request("GET",result["photos"][0]["imageUrl"],bearer=cam_token,expected=404)
+        request("PATCH",camera_path,{"settings":{"order":"latest"}},token)
         request("POST","/api/frame/libraries",{"sourceId":DEFAULT_SOURCE,"enabled":False},cam_token)
         assert camera_view()["playback"]["total"] == 0
         request("POST","/api/frame/libraries",{"sourceId":DEFAULT_SOURCE,"enabled":True},cam_token)
@@ -834,7 +890,7 @@ def main():
         request("PATCH",camera_path,{"settings":{"latestAlbum":""}},token)
         assert camera_view()["playback"]["total"] == 1
         request("DELETE",camera_path,bearer=token,expected=204)
-        checks.append("Camera Uploads filters shared direct and album assets, excludes unshared or disabled sources and handles identical IDs")
+        checks.append("Camera Uploads respects partial selection, deliberate re-selection, disabled sources, mode changes and scoped IDs")
         combined = request("POST", "/api/admin/frames", {"name": "Combined libraries"}, token, expected=201)
         cid, ctok = combined["frame"]["id"], combined["token"]
         choices = [{"sourceId": DEFAULT_SOURCE, "albumIds": [ALBUM1], "photoIds": [], "managedUploads": False},
