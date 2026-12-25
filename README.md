@@ -9,7 +9,7 @@
 > Read [the full usage and support disclaimer](DISCLAIMER.md). Third-party rights remain unchanged.
 
 A self-hosted admin website **and controller API** for multiple independent photo frames backed
-by an existing Immich server. Current packaged release: **0.15.3**. React/Vite frontend,
+by an existing Immich server. Current packaged release: **0.15.4**. React/Vite frontend,
 ASP.NET Core/.NET 10 backend, separate Docker Compose project; no Immich database changes.
 
 Mom and Dad can share one read-only Immich source account with different assigned albums/photos.
@@ -62,17 +62,26 @@ Android **0.14.0 / build44** and manager **0.14.0** remove per-library Photo Ord
 
 ## Latest Only (Static)
 
-Use manager 0.15.3 with Family Frame 0.15.0 (build 47) or later. Share a whole album in **Photos & albums**, then open **Frame settings**, set **Photo order** to **Latest Only (Static)**, choose the album and save. The frame can change Photo order. Only the administrator can change the album.
+Use manager 0.15.4 with Family Frame 0.15.0 (build 47) or later. Open **Frame settings**, set **Photo order** to **Latest Only (Static)** and choose any album or Camera Uploads from an attached library. The frame user can change the order. Only an administrator can choose the album.
 
-Leave **All enabled libraries** selected to follow every shared album and individually assigned photo across libraries enabled on the frame. A selected album never falls back to a different library. An empty, unshared or switched-off album waits until there is an eligible photo. The usual timer, manual slide changes and alternating libraries are suspended in this mode.
+| Album choice | Eligible photos |
+| --- | --- |
+| All enabled libraries | Only the frame's usual assignments across enabled libraries |
+| A fully shared album or Camera Uploads | All eligible photos in that collection |
+| A collection with individual picks and no whole share | Only those picks, including new ones as you select them |
+| An unassigned collection with no picks | The whole collection, including future additions, for Latest Only playback |
+
+For a vacation, choose **Camera Uploads** from the correct library. Check the access note below the picker, then choose **Save settings**. You can follow new uploads without sharing them in Shuffle or creating an Immich album. Only the latest eligible photo is shown. Hidden photos and disabled libraries stay excluded.
+
+A direct pick counts in every collection containing that photo within the same library. Sharing an overlapping whole album does not count as a direct pick. A saved partial selection waits if its last pick disappears. Existing restricted filters keep their access on upgrade. To expand one, choose **Allow album in Latest Only** when offered and save.
+
+To end the exception, choose **All enabled libraries** and save. Switching modes alone remembers the album for next time. Allow the frame to sync, since a disconnected frame can still show its last saved photo.
+
+An empty or disabled collection waits for an eligible photo. The usual timer, manual slide changes and alternating libraries pause in this mode.
 
 The frame checks its manager during normal sync, typically every 10 seconds. Album data may be cached for 25 seconds. The manager notices new album members between checks, even when a scan was taken years ago. On first use and for additions discovered together, the manager ranks by Immich upload time. If those times match, the original capture instant wins, then the lowest original Immich photo ID. This stable tie rule matches the phone album tested here. Other mobile sort settings may give different results. Exact past album-add order cannot be reconstructed. The manager persists current membership and ranks in its data volume across restarts.
 
 The frame switches once the new photo is available. It can keep the previous eligible photo visible while downloading if cache space allows. Offline it holds the saved selection until it can sync again.
-
-### Camera Uploads
-
-Each attached library has a Camera Uploads option in the static album picker. When labeled **shared photos only**, it includes camera photos shared directly or through assigned albums. Selecting this filter never shares new photos. To include all future uploads from that account, check the whole Camera Uploads collection in **Photos & albums** and save. All enabled libraries uses eligible camera photos alongside the other shared photos.
 
 ## Testing a pending APK
 

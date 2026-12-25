@@ -1,5 +1,11 @@
 # Changelog
 
+## Manager 0.15.4 - 2026-12-25
+
+- In Latest Only (Static), administrators can choose any album or Camera Uploads from an attached library. The picker explains which photos are eligible before saving. Leaving it on All enabled libraries keeps the usual assigned-only behavior.
+- A collection with individual picks uses only those picks. Choosing a previously unassigned collection explicitly allows its latest photo and future arrivals for this mode alone. Sharing an overlapping whole album does not count as making individual picks. Removing the last pick from a saved partial selection does not grant the entire collection.
+- The server checks the selected library, current membership and playback mode before serving photos. Existing shared-only filters keep their access on upgrade. No APK or change to Immich is required for frames already using Latest Only.
+
 ## Manager 0.15.3 - 2026-12-25
 
 - Latest Only (Static) breaks exact ties in arrival batch, upload time and capture time by ascending original Immich photo ID. This matches the observed phone album order for tied photos and keeps the choice stable across API reorderings and frame-specific IDs. An Immich client with different sorting can still show a different first photo. No Android update is needed.
