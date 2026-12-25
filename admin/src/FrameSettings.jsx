@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { mergeSettings, settingsPatch } from './settingsDraft.js';
 import { OVERLAY_DEFAULTS } from './overlaySettings.js';
 import { GeographicSettings, ClockSettings } from './GeographicSettings.jsx';
+import { LatestAlbum } from './LatestAlbum.jsx';
 import { StorageSummary } from './StorageSummary.jsx';
 import { DEFAULT_CACHE_BUDGET, GIB, parseBudgetGiB, isCacheBudget } from './storage.js';
 
@@ -40,11 +41,25 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
     <Notice>{error}</Notice><Notice type="success">{saved ? 'Settings saved for this frame.' : ''}</Notice>
     <div className="settings-section"><div><h3>Slideshow configuration</h3><p>Give the frame a name and set the pace.</p></div><div className="form-grid">
       <label>Frame name<input value={name} maxLength={80} required onChange={event => { mark('@name');setName(event.target.value); }}/></label>
-      <label>Seconds per photo<input type="number" min="5" max="3600" required value={settings.intervalSeconds} onChange={event => change('intervalSeconds', Number(event.target.value))}/></label>
-      <label>Photo order<select value={settings.order} onChange={event => change('order', event.target.value)}><option value="shuffle">Shuffle</option><option value="chronological">Chronological</option><option value="on-this-day">Photos On This Day (Mixed)</option><option value="today" disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 36}>Today</option></select><small>Today loops through photos captured on the current date, earliest first, in the frame's time zone. Share Camera uploads to include new phone photos. Requires Family Frame 0.8.0 or later.</small></label>
+      {settings.order !== 'latest' && <label>Seconds per photo<input type="number" min="5" max="3600" required value={settings.intervalSeconds} onChange={event => change('intervalSeconds', Number(event.target.value))}/></label>}
+      <label>Photo order
+        <select value={settings.order} onChange={event => change('order', event.target.value)}>
+          <option value="shuffle">Shuffle</option>
+          <option value="chronological">Chronological</option>
+          <option value="on-this-day">Photos On This Day (Mixed)</option>
+          <option value="today" disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 36}>Today</option>
+          <option value="latest" disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 47}>Latest Only (Static)</option>
+        </select>
+        {settings.order === 'today' && <small>Today loops through photos captured today, earliest first, in the frame’s time zone.</small>}
+        {frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 47 && <small>Latest Only requires Family Frame 0.15.0 or later.</small>}
+      </label>
+      {settings.order === 'latest' ?
+        <LatestAlbum frame={frame} api={api} sources={sources} value={settings.latestAlbum ?? ''}
+          onChange={value => change('latestAlbum', value)} /> : <>
       <label>Alternate Libraries<select value={settings.alternateLibraries??'off'} onChange={event=>change('alternateLibraries',event.target.value)}><option value="off">Off - mix libraries</option>{[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']].map(([value,label])=><option key={value} value={value} disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 37}>{label}</option>)}</select><small>Play one enabled library per calendar period in the frame's time zone. Daily changes at midnight, Weekly on Monday, Monthly on the first. Requires app 0.9.0 or later.</small>{settings.alternateLibraries!=='off' && settings.alternateLibraries===frame.settings.alternateLibraries && frame.rotation && <small>Active library: {sources.find(source=>source.id===frame.rotation.activeSourceId)?.name || 'No enabled library with shared photos'}{frame.rotation.nextChangeAt ? ` - next change ${new Date(frame.rotation.nextChangeAt).toLocaleString(undefined,{timeZone:settings.timezone})}` : ''}</small>}</label>
       <label>On This Day target share (%)<input type="number" min="0" max="100" required value={settings.onThisDayWeightPercent??50} onChange={event=>change('onThisDayWeightPercent',Number(event.target.value))}/><small>Small matching sets are reduced to10% per available matching photo, up to this target. Other cached photos provide variety.</small></label>
       <label>On This Day online prefetch<input type="number" min="0" max="100" required value={settings.onThisDayBufferPhotos??24} onChange={event=>change('onThisDayBufferPhotos',Number(event.target.value))}/><small>Extra downloaded photos at once;0 uses cached matches only. Shares the byte budget and preserves the main random cache.</small></label>
+      </>}
       <label>Image alignment<select value={settings.photoAlignment} onChange={event=>change('photoAlignment',event.target.value)}><option value="bottom">Bottom</option><option value="top">Top</option></select><small>Default Fill alignment; face protection may shift the crop. Vertical drags temporarily inspect the rest of the image.</small></label>
       <label>Photo fit<select value={settings.fit} onChange={event => change('fit', event.target.value)}><option value="contain">Show the whole photo</option><option value="cover">Fill the screen (may crop)</option></select></label>
       <label className="check-label"><input type="checkbox" checked={settings.showDate} onChange={event => change('showDate', event.target.checked)}/>Show photo date</label>
