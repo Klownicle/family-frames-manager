@@ -1,5 +1,11 @@
 # Changelog
 
+## Android 0.15.0 (build 47) and manager 0.15.0 - 2026-12-25
+
+- Latest Only (Static) holds one photo until a new addition appears. The manager can select one fully shared album or use all enabled libraries. Only the administrator can set the album.
+- The manager tracks additions between polls, using Immich upload time for the first selection and ties. Capture dates do not determine the winner.
+- The frame keeps the latest downloaded selection offline. An empty, unshared or disabled album waits for eligible photos. Existing slideshow orders retain their behavior.
+
 ## Android0.14.0/code44 / manager0.14.0 - 2026-12-11
 
 - Remove per-library Photo Order from the manager and device Libraries page; retain Image Alignment and Photo Fit in two compact columns. Keep one atomic Save libraries action.
