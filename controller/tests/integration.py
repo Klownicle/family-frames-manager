@@ -457,8 +457,29 @@ def main():
         assert int(download_headers["Content-Length"]) == release["sizeBytes"]
         assert hashlib.sha256(downloaded).hexdigest() == release["sha256"]
         checks.append("administrator-only APK download preserves exact release bytes/hash/size, attachment filename and no-store; device/query credentials rejected")
-        request("PATCH", "/api/admin/frames/" + mid, {"releaseId": rid}, token)
+        assignment = "/api/admin/frames/" + mid
+        trial = {"releaseId": rid, "allowUnapproved": True}
+        trial_url = "/api/frame/releases/" + rid + "/apk"
+        request("PATCH", assignment, trial, expected=401)
+        request("PATCH", assignment, trial, mt, expected=401)
+        request("PATCH", assignment, {"allowUnapproved": True}, token, expected=400)
+        request("PATCH", assignment, {"releaseId": None, "allowUnapproved": True}, token, expected=400)
+        request("PATCH", assignment, {"releaseId": rid}, token, expected=409)
         assert request("GET", "/api/frame/update", bearer=mt)["update"] is None
+        pinned = request("PATCH", assignment, trial, token)
+        assert pinned["updatePinned"] and pinned["testReleaseId"] == rid
+        assert request("GET", "/api/frame/manifest", bearer=mt)["update"]["id"] == rid
+        assert request("GET", "/api/frame/update", bearer=mt)["update"]["downloadUrl"] == trial_url
+        assert request("GET", trial_url, bearer=mt, raw=True)[0] == apk.getvalue()
+        assert request("GET", "/api/frame/update", bearer=dt)["update"] is None
+        request("GET", trial_url, bearer=dt, expected=404)
+        assert not next(r for r in request("GET", "/api/admin/releases", bearer=token) if r["id"] == rid)["approved"]
+        unpinned = request("PATCH", assignment, {"releaseId": None}, token)
+        assert not unpinned["updatePinned"] and unpinned.get("testReleaseId") is None
+        request("GET", trial_url, bearer=mt, expected=404)
+        assert request("GET", "/api/frame/update", bearer=mt)["update"] is None
+        checks.append("only an explicit administrator test pin offers an unapproved APK, scoped to one frame until unassigned")
+        request("PATCH", assignment, trial, token)
         request("POST", "/api/admin/releases/" + rid + "/approve", {}, bearer=mt, expected=401)
         assert request("POST", "/api/admin/releases/" + rid + "/approve", {}, token)["approved"]
         assert request("GET", "/api/frame/manifest", bearer=mt)["update"]["id"] == rid
@@ -471,7 +492,7 @@ def main():
         assert not source["settings"]["enabled"]
         request("PUT", "/api/admin/release-source", {"enabled":True,"repository":"https://evil.test/repo","checkIntervalMinutes":60}, token, expected=400)
         request("GET", "/api/admin/release-source", bearer=mt, expected=401)
-        checks.append("pending APK cannot be offered until administrator approval; followers use latest approved, explicit pin and return-to-follow work; source settings require admin and reject arbitrary URLs")
+        checks.append("normal followers only receive the latest approved APK, explicit pin and return-to-follow work; source settings require admin and reject arbitrary URLs")
 
         # Rate limit after all successful enrollment checks.
         limited = False
@@ -786,6 +807,34 @@ def main():
 
         managed = request("GET", "/api/admin/library/managed?sourceId="+DEFAULT_SOURCE,bearer=token)
         assert len(managed)==1 and managed[0]["albumName"]=="Camera uploads"
+        camera = request("POST", "/api/admin/frames", {"name": "Static camera filter"}, token, expected=201)
+        camera_path = "/api/admin/frames/" + camera["frame"]["id"]
+        cam_token = camera["token"]
+        def camera_view():
+            return request("GET", "/api/frame/manifest?protocol=3", bearer=cam_token)
+        camera_choice = DEFAULT_SOURCE + "~managed-uploads"
+        request("PATCH", camera_path, {"settings":{"order":"latest","latestAlbum":camera_choice},"photoIds":[PHOTO1]}, token)
+        assert camera_view()["playback"]["latestId"] == PHOTO1
+        request("PATCH", camera_path, {"photoIds":[PHOTO2]}, token)
+        assert camera_view()["playback"]["total"] == 0
+        other = {"sourceId":sid, "albumIds":[ALBUM1], "photoIds":[]}
+        partial = {"sourceId":DEFAULT_SOURCE, "albumIds":[], "photoIds":[PHOTO2]}
+        request("PUT", camera_path+"/libraries", [partial, other], token)
+        assert camera_view()["playback"]["total"] == 0  # PHOTO1 shared only on other source
+        request("PUT", camera_path+"/libraries", [{**partial,"albumIds":[ALBUM1]}, other], token)
+        result = camera_view()
+        assert result["photos"][0]["id"] == result["playback"]["latestId"]
+        assert result["photos"][0]["sourceId"] == DEFAULT_SOURCE and result["photos"][0]["albumName"] == "Camera uploads"
+        request("GET", result["photos"][0]["imageUrl"], bearer=cam_token, raw=True)
+        request("POST","/api/frame/libraries",{"sourceId":DEFAULT_SOURCE,"enabled":False},cam_token)
+        assert camera_view()["playback"]["total"] == 0
+        request("POST","/api/frame/libraries",{"sourceId":DEFAULT_SOURCE,"enabled":True},cam_token)
+        request("PUT", camera_path+"/libraries", [{**partial,"managedUploads":True}, other], token)
+        assert camera_view()["playback"]["total"] == 1
+        request("PATCH",camera_path,{"settings":{"latestAlbum":""}},token)
+        assert camera_view()["playback"]["total"] == 1
+        request("DELETE",camera_path,bearer=token,expected=204)
+        checks.append("Camera Uploads filters shared direct and album assets, excludes unshared or disabled sources and handles identical IDs")
         combined = request("POST", "/api/admin/frames", {"name": "Combined libraries"}, token, expected=201)
         cid, ctok = combined["frame"]["id"], combined["token"]
         choices = [{"sourceId": DEFAULT_SOURCE, "albumIds": [ALBUM1], "photoIds": [], "managedUploads": False},

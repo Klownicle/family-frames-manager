@@ -62,6 +62,40 @@ try
     watch = watch with { AlbumIds = [FrameLibraries.ScopedId(source,"managed-uploads")] };
     Check((await Poll(b)).Single() == b, "Scoped camera uploads are supported");
     tracker.Forget(watch.Id);
+    var cfg = new Microsoft.Extensions.Configuration.ConfigurationManager();
+    cfg["Frame:ImmichUrl"] = "https://fixture.invalid";
+    using var sameBatch = new ImmichLibrary(cfg, "synthetic", new SameBatchHandler(Id(1), Id(99)));
+    var mapped = await sameBatch.AlbumPhotos(Id(200), CancellationToken.None);
+    Check(mapped[0].TakenAt == mapped[1].TakenAt && mapped[0].AddedAt == mapped[1].AddedAt,
+        "Identical upload timestamps and midnight calendar dates in a batch");
+    Check((await Poll(mapped)).First().Id == Id(99), "Full file instant breaks calendar-date ties in Immich metadata");
+    tracker.Forget(watch.Id);
+    var tied = b with { AddedAt = now, TakenAt = midnight.TakenAt };
+    var fireplace = tied with { Id = Id(1), CaptureInstant = now.AddMinutes(-30) };
+    var gift = tied with { Id = Id(99), CaptureInstant = now };
+    Check((await Poll(fireplace,gift)).First() == gift, "Same upload and local day use file instant before ID or position");
+    Check((await Poll(gift,fireplace)).First() == gift, "Capture instant survives list reordering");
+    gift = gift with { CaptureInstant = fireplace.CaptureInstant };
+    Check((await Poll(gift,fireplace)).First() == fireplace, "Identical timestamps use ascending original asset ID even if server order is descending");
+    var newScan = tied with { Id = Id(77), CaptureInstant = now.AddYears(-50), AddedAt = now.AddDays(-2) };
+    Check((await Poll(gift,fireplace,newScan)).First() == newScan, "Newly observed album addition still wins over a newer capture");
+    tracker.Forget(watch.Id);
+    // Simulate a mobile day grid with an exact 31-way tie. The frame IDs are deliberately
+    // reversed to catch a comparison against scoped IDs instead of the original Immich IDs.
+    var day = Enumerable.Range(1,31).Select(n => tied with {
+        OriginalId = Id(n), Id = Id(1000-n), SourceId = source, CaptureInstant = now
+    }).ToArray();
+    watch = watch with { Settings = watch.Settings with { LatestAlbum = "" } };
+    Check((await Poll(day.Reverse().ToArray())).First() == day[0], "All libraries pick the first mobile example in an exact import tie");
+    tracker = new LatestPlayback(directory.FullName);
+    Check((await Poll(day[10..].Concat(day[..10]).ToArray())).First() == day[0], "Tie is stable after restart and reordered API results");
+    var laterCapture = day[15] with { CaptureInstant = now.AddMilliseconds(1) };
+    day[15] = laterCapture;
+    Check((await Poll(day)).First() == laterCapture, "Any later capture beats the tie rule");
+    day[20] = day[20] with { AddedAt = now.AddMilliseconds(1) };
+    Check((await Poll(day)).First() == day[20], "Any later upload beats capture and the tie rule");
+    Check((await Poll([..day,newScan])).First() == newScan, "A newly observed old scan outranks an existing import");
+    tracker.Forget(watch.Id);
     Check(!directory.EnumerateFiles().Any(), "Removing the frame clears its local membership file");
 }
 finally { directory.Delete(true); }
@@ -73,4 +107,20 @@ sealed class DayLibrary:IPhotoLibrary{
  public Task<Photo[]> AlbumPhotos(string id,CancellationToken ct)=>Task.FromResult(Photos);
  public Task<Photo?> Photo(string id,CancellationToken ct,bool fresh=false)=>Task.FromResult(Photos.FirstOrDefault(p=>p.Id==id));
  public Task<Media> Preview(string id,CancellationToken ct)=>throw new NotSupportedException();
+}
+
+sealed class SameBatchHandler(string first, string second) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        static object Asset(string id, string fileCreatedAt) => new {
+            id, type = "IMAGE", createdAt = "2026-12-25T18:48:47.083Z",
+            localDateTime = "2026-12-25T00:00:00Z", fileCreatedAt
+        };
+        object body = request.Method == HttpMethod.Post
+            ? new { assets = new { items = new[] { Asset(first,"2026-12-25T11:20:00Z"), Asset(second,"2026-12-25T16:40:00Z") }, nextPage = (string?)null } }
+            : new { albumName = "Holiday" };
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = System.Net.Http.Json.JsonContent.Create(body) });
+    }
 }

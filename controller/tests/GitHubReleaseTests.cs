@@ -11,6 +11,14 @@ try{
  int before=handler.Requests;await mirror.Check(default);Check(handler.Requests==before,"Background checks coalesce within minute");await mirror.Check(default,true);Check(handler.Requests>before,"Explicit manual check bypasses background cooldown");
  first=catalog.Approve(first.Id);Check(first.Approved&&ReleaseCatalog.Offer(store.Snapshot(),new Frame())?.Id==first.Id,"Approval opens normal device offer");Check(catalog.Approve(first.Id).ApprovedAt==first.ApprovedAt,"Approval retry idempotent");
  handler.Version=33;now=now.AddMinutes(61);await mirror.Check(default);var second=store.Snapshot().Releases.Single(r=>r.VersionCode==33);Check(!second.Approved&&ReleaseCatalog.Offer(store.Snapshot(),new Frame())?.Id==first.Id,"Newer pending release cannot supersede approved release");
+ var testFrame = new Frame { Id = Guid.NewGuid().ToString(), UpdatePinned = true, ReleaseId = second.Id, TestReleaseId = second.Id };
+ store.Change(db => { db.Frames.Add(testFrame); return true; });
+ var restored = new StateStore(directory).Snapshot();
+ Check(ReleaseCatalog.Offer(restored, restored.Frames.Single())?.Id == second.Id, "Test pin survives restart");
+ Check(ReleaseCatalog.Offer(restored, testFrame with { TestReleaseId = null }) is null, "Legacy pending pin stays inactive");
+ Check(ReleaseCatalog.Offer(restored, testFrame with { TestReleaseId = first.Id }) is null, "Test permission cannot move to another APK");
+ Check(ReleaseCatalog.Offer(restored, testFrame with { UpdatePinned = false })?.Id == first.Id, "Unpinned frames only follow approved builds");
+ Check(!restored.Releases.Single(r => r.Id == second.Id).Approved, "Test pin leaves global approval unchanged");
  catalog.Approve(second.Id);Check(ReleaseCatalog.Offer(store.Snapshot(),new Frame())?.Id==second.Id,"Follower sees newest approved");Check(ReleaseCatalog.Offer(store.Snapshot(),new Frame{UpdatePinned=true,ReleaseId=first.Id})?.Id==first.Id,"Explicit pin retained");
  var reopened=new StateStore(directory);Check(reopened.Snapshot().Releases.All(r=>r.Approved)&&reopened.Snapshot().ReleaseSource.Enabled,"Approval and source persist through restart");
  handler.BadHash=true;handler.Version=34;now=now.AddMinutes(61);await mirror.Check(default);Check(store.Snapshot().Releases.Count==2&&mirror.Status.Error is not null,"Hash mismatch rejects APK, preserves prior copies");handler.BadHash=false;
