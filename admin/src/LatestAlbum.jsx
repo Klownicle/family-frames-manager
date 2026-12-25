@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { latestAlbumOptions } from './latestAlbumOptions.js';
+import { latestAlbumOptions, describeLatest } from './latestAlbumOptions.js';
 import { selectionsFor } from './librarySelections.js';
 
-export function LatestAlbum({ frame, sources, api, value, onChange }) {
+export function LatestAlbum({ frame, sources, api, value, onChange, onScope, edited }) {
   const [albums, setAlbums] = useState({});
   const [failed, setFailed] = useState(false);
   const selections = selectionsFor(frame);
-  const sourceIds = selections.filter(selection => selection.albumIds.length)
+  const sourceIds = selections
     .map(selection => selection.sourceId).sort().join(',');
 
   useEffect(() => {
@@ -25,19 +25,43 @@ export function LatestAlbum({ frame, sources, api, value, onChange }) {
   const options = latestAlbumOptions(frame, sources, albums);
   const chosen = options.find(option => option.key === value);
 
-  return <label>Album for Latest Only
+  const [preview, setPreview] = useState(null);
+  const assignments = JSON.stringify(selections);
+  useEffect(() => {
+    const abort = new AbortController();
+    setPreview(null);
+    onScope(null);
+    if (!value) return;
+    api('/api/admin/frames/' + encodeURIComponent(frame.id) + '/latest-album?choice=' +
+        encodeURIComponent(value), { signal: abort.signal })
+      .then(({ scope }) => {
+        if (abort.signal.aborted) return;
+        setPreview({ value, scope });
+        onScope({ value, scope });
+      }).catch(() => {
+        if (!abort.signal.aborted) setPreview({ value, error: true });
+      });
+    return () => abort.abort();
+  }, [api, frame.id, value, assignments, onScope]);
+
+  const current = preview?.value === value ? preview : null;
+  const limited = !edited && current?.scope === 'album' && frame.latestAccess !== 'album';
+  return <div><label>Album for Latest Only
     <select value={value} onChange={event => onChange(event.target.value)}>
-      <option value="">All enabled libraries</option>
-      {value && !chosen && <option value={value}>Previously selected album is no longer shared</option>}
+      <option value="">All enabled libraries (assigned photos only)</option>
+      {value && !chosen && <option value={value}>Saved album unavailable or loading</option>}
       {options.map(option => <option key={option.key} value={option.key}>
-        {option.label}{option.partial ? ' (shared photos only)' : ''}{option.disabled ? ' (off on frame)' : ''}
+        {option.label}{option.disabled ? ' (off on frame)' : ''}
       </option>)}
     </select>
-    {value && (!chosen || chosen.disabled) ?
-      <small>Playback waits until this album is shared and its library is enabled on the frame.</small> :
-      chosen?.partial ?
-      <small>Only Camera Uploads photos already shared individually or through albums can appear. To include every future upload, share the whole Camera Uploads collection under Photos &amp; albums.</small> :
-      <small>All enabled libraries includes shared albums, shared Camera Uploads and individually shared photos.</small>}
+    {!value ? <small>Uses only shared albums, shared Camera Uploads and individually assigned photos.</small>
+      : current?.error ? <small role="alert">Cannot verify this album. Choose another album or reopen settings.</small>
+      : !current ? <small>Checking which photos can appear...</small>
+      : limited ? <small>This saved choice is limited to shared photos. To include future additions, allow this album below and save.</small>
+      : <small>{describeLatest(current.scope)}</small>}
+    {chosen?.disabled && <small>Playback waits until this library is enabled on the frame.</small>}
     {failed && <small role="alert">Some album names could not load. Reopen settings to retry.</small>}
-  </label>;
+  </label>
+  {limited && <button type="button" className="secondary" onClick={() => onChange(value)}>Allow album in Latest Only</button>}
+  </div>;
 }

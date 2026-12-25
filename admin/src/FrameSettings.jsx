@@ -12,6 +12,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
   const [name, setName] = useState(frame.name);
   const [settings, setSettings] = useState(initial);
   const [budgetGiB, setBudgetGiB] = useState(String((isCacheBudget(initial.cacheBudgetBytes) ? initial.cacheBudgetBytes : DEFAULT_CACHE_BUDGET) / GIB));
+  const [latestScope, setLatestScope] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -30,6 +31,10 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
       const cacheBudgetBytes = parseBudgetGiB(budgetGiB);
       if (cacheBudgetBytes == null) throw new Error('Choose a photo cache limit between 0.0625 GiB (64 MiB) and 16 GiB.');
       const body={settings:settingsPatch(settings,submitted.keys(),cacheBudgetBytes)};if(submitted.has('@name'))body.name=name.trim();
+      if (submitted.has('latestAlbum') && settings.latestAlbum) {
+        if (latestScope?.value !== settings.latestAlbum) throw new Error('Wait for the album access check or choose another album.');
+        body.expectedLatestAccess = latestScope.scope;
+      }
       const result = await api(`/api/admin/frames/${encodeURIComponent(frame.id)}`, { method: 'PATCH', body });
       for(const [key,version]of submitted)if(dirty.current.get(key)===version)dirty.current.delete(key);
       onUpdate(result);setSettings(previous=>mergeSettings(result.settings,previous,dirty.current.keys()));if(!dirty.current.has('@name'))setName(result.name);if(!dirty.current.has('cacheBudgetBytes'))setBudgetGiB(String(result.settings.cacheBudgetBytes/GIB));setSaved(!dirty.current.size);
@@ -55,6 +60,7 @@ export function FrameSettings({ frame, api, onUpdate, defaults, Notice, sources 
       </label>
       {settings.order === 'latest' ?
         <LatestAlbum frame={frame} api={api} sources={sources} value={settings.latestAlbum ?? ''}
+          onScope={setLatestScope} edited={dirty.current.has('latestAlbum')}
           onChange={value => change('latestAlbum', value)} /> : <>
       <label>Alternate Libraries<select value={settings.alternateLibraries??'off'} onChange={event=>change('alternateLibraries',event.target.value)}><option value="off">Off - mix libraries</option>{[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']].map(([value,label])=><option key={value} value={value} disabled={frame.heartbeat?.versionCode > 0 && frame.heartbeat.versionCode < 37}>{label}</option>)}</select><small>Play one enabled library per calendar period in the frame's time zone. Daily changes at midnight, Weekly on Monday, Monthly on the first. Requires app 0.9.0 or later.</small>{settings.alternateLibraries!=='off' && settings.alternateLibraries===frame.settings.alternateLibraries && frame.rotation && <small>Active library: {sources.find(source=>source.id===frame.rotation.activeSourceId)?.name || 'No enabled library with shared photos'}{frame.rotation.nextChangeAt ? ` - next change ${new Date(frame.rotation.nextChangeAt).toLocaleString(undefined,{timeZone:settings.timezone})}` : ''}</small>}</label>
       <label>On This Day target share (%)<input type="number" min="0" max="100" required value={settings.onThisDayWeightPercent??50} onChange={event=>change('onThisDayWeightPercent',Number(event.target.value))}/><small>Small matching sets are reduced to10% per available matching photo, up to this target. Other cached photos provide variety.</small></label>
