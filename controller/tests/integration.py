@@ -271,6 +271,28 @@ def main():
         request("GET", "/api/frame/photos/" + PHOTO1 + "?collectionId=" + fixture_manifest["collectionId"], bearer=mt, raw=True)
         checks.append("anonymous optional focus enriches asynchronously; revision-bound media rejects stale versions while legacy clients retain photo access")
 
+        watch = request("POST", "/api/admin/frames", {"name": "Static photo fixture"}, token, expected=201)
+        wid, wt = watch["frame"]["id"], watch["token"]
+        path = "/api/admin/frames/" + wid
+        choice = watch["frame"]["sourceId"] + "~" + ALBUM1
+        request("PATCH", path, {"settings": {"latestAlbum": choice}}, token, expected=400)
+        request("PATCH", path, {"albumIds": [ALBUM1], "settings": {"latestAlbum": choice, "maxCachePhotos": 1}}, token)
+        request("POST", "/api/frame/settings", {"changes": {"latestAlbum": ""}, "expected": {"latestAlbum": choice}}, wt, expected=400)
+        request("POST", "/api/frame/playback-order", {"order": "latest"}, wt)
+        def latest_manifest():
+            return request("GET", "/api/frame/manifest?protocol=3", bearer=wt)
+        frozen = latest_manifest()
+        winner = frozen["playback"]["latestId"]
+        assert winner and frozen["playback"]["total"] == 1 and frozen["photos"][0]["id"] == winner
+        assert frozen["settings"]["latestAlbum"] == choice == frozen["playback"]["latestAlbum"]
+        assert latest_manifest()["playback"]["latestId"] == winner
+        request("GET", frozen["photos"][0]["imageUrl"], bearer=wt, raw=True)
+        request("PATCH", path, {"albumIds": [], "photoIds": [PHOTO2]}, token)
+        assert latest_manifest()["playback"]["total"] == 0
+        request("PATCH", path, {"settings": {"latestAlbum": ""}}, token)
+        assert latest_manifest()["playback"]["latestId"] == PHOTO2
+        request("DELETE", path, bearer=token, expected=204)
+        checks.append("Latest Only pins one downloadable photo, rejects unshared and device picker edits, waits on removal and supports all enabled libraries")
         hidden_frame = request("POST", "/api/admin/frames", {"name": "Hidden-photo fixture"}, token, expected=201)
         hid, ht = hidden_frame["frame"]["id"], hidden_frame["token"]
         request("PATCH", "/api/admin/frames/" + hid, {"photoIds": [PHOTO1, PHOTO2], "settings": {"maxCachePhotos": 1}}, token)

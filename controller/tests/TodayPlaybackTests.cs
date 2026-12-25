@@ -28,7 +28,44 @@ foreach(var pair in new[]{("2026-03-08T05:00:00Z","2026-03-09T03:59:59Z","2026-0
 }
 Check(OnlinePlayback.SequenceRevision(playable)==OnlinePlayback.SequenceRevision(playable.Reverse().ToArray()),"Metadata enumeration order does not invalidate prefetch");
 Check(OnlinePlayback.SequenceRevision(playable)!=OnlinePlayback.SequenceRevision([midnight,morning,uploadedLater]),"Same-count upload/removal changes sequence revision");
-Console.WriteLine($"Passed {checks} Today calendar/order/discovery/privacy assertions.");
+var directory = Directory.CreateTempSubdirectory();
+try
+{
+    var tracker = new LatestPlayback(directory.FullName);
+    var a = morning with { AddedAt = now.AddDays(-1) };
+    var b = lastYear with { AddedAt = now };
+    var c = before with { AddedAt = now.AddYears(-3) };
+    var watch = frame with { Settings = frame.Settings with { Order = "latest", AlternateLibraries = "daily" } };
+    async Task<Photo[]> Poll(params Photo[] members)
+    {
+        var snapshot = await CachePolicy.Eligible(watch, new DayLibrary { Photos = members }, CancellationToken.None);
+        return tracker.Observe(watch, collection, snapshot, () => {});
+    }
+    Check((await Poll(a,b)).Single() == b, "First poll uses upload time, never capture date");
+    Check((await Poll(b,a)).Single() == b, "Reordering unchanged membership never advances");
+    Check((await Poll(b,c)).SequenceEqual(new[]{ c,b }), "Older upload added later wins even at equal counts, prior still eligible");
+    tracker = new LatestPlayback(directory.FullName);
+    Check((await Poll(c,b)).First() == c, "Manager restart preserves addition order");
+    Check((await Poll(b)).Single() == b, "Removed winner immediately loses eligibility");
+    Check((await Poll(b,a,c)).First() == a, "Simultaneous arrivals use upload time");
+    watch = watch with { CacheSkipCollectionId = collection, CacheSkippedPhotos = [a.Id] };
+    Check((await Poll(b,a,c)).First() == c, "Skip excludes the failed preview");
+    watch = watch with { DisabledSourceIds = [watch.SourceId] };
+    Check((await Poll(a,b,c)).Length == 0, "Disabled source is never displayed");
+    var source = Id(999);
+    watch = watch with { Libraries = [new() { SourceId=source, AlbumIds=[Id(200)], ManagedUploads=true }],
+        DisabledSourceIds = [], AlbumIds=[FrameLibraries.ScopedId(source,Id(200))],
+        Settings = watch.Settings with { LatestAlbum = source + "~" + Id(200) } };
+    Check((await Poll(b)).Single() == b, "Scoped album matches the selected library");
+    watch = watch with { Settings = watch.Settings with { LatestAlbum = source + "~managed-uploads" } };
+    Check((await Poll(b)).Length == 0, "Selected uploads never fall through to another album");
+    watch = watch with { AlbumIds = [FrameLibraries.ScopedId(source,"managed-uploads")] };
+    Check((await Poll(b)).Single() == b, "Scoped camera uploads are supported");
+    tracker.Forget(watch.Id);
+    Check(!directory.EnumerateFiles().Any(), "Removing the frame clears its local membership file");
+}
+finally { directory.Delete(true); }
+Console.WriteLine($"Passed {checks} Today and Latest Only assertions.");
 
 sealed class DayLibrary:IPhotoLibrary{
  public Photo[] Photos {get;init;}=[];public bool Configured=>true;public string Mode=>"fixtures";
