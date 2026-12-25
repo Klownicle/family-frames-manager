@@ -1,5 +1,5 @@
 # Publication snapshot
 
-Prepared December 25, 2026 from monorepo commit 1f11412299c2c8d989b37dda9744a800894ccf91. Family Frame 0.15.0 (build 47) and manager 0.15.0. Launcher unchanged.
+Prepared December 25, 2026 from monorepo commit f94d51024219c451fe4cd7ff7a89555ee16bdf3b. Manager 0.15.3 uses the original Immich ID to resolve exact Latest Only ties. No Android or launcher changes.
 
-Verified with host-side Android tests, controller playback tests, isolated HTTP integration tests, the admin production build and admin tests. No physical device installation is included in these checks. Credentials, signing material, firmware, runtime state and personal photos are excluded.
+Verified with 70 admin tests, the production UI build, 42 Today and Latest Only checks and 40 isolated integration groups.

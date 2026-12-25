@@ -1,5 +1,18 @@
 # Changelog
 
+## Manager 0.15.3 - 2026-12-25
+
+- Latest Only (Static) breaks exact ties in arrival batch, upload time and capture time by ascending original Immich photo ID. This matches the observed phone album order for tied photos and keeps the choice stable across API reorderings and frame-specific IDs. An Immich client with different sorting can still show a different first photo. No Android update is needed.
+
+## Manager 0.15.2 - 2026-12-25
+
+- Latest Only (Static) lists Camera Uploads separately for each attached library. Partial shares filter existing album and direct selections by camera membership. To include all future uploads, explicitly share the entire collection in Photos & albums. Disabled libraries and unshared photos stay excluded.
+- All enabled libraries considers all shared photos, including whole Camera Uploads collections when assigned. Within a batch of new additions, equal Immich upload timestamps use the original capture instant, followed by the source list position and a stable ID. Other playback modes keep their existing date handling.
+
+## Manager 0.15.1 - 2026-12-25
+
+- Allow an administrator to send a pending APK to an individual test frame. Followers still receive only approved releases. Removing the test pin restores the normal update channel without downgrading the installed app.
+
 ## Android 0.15.0 (build 47) and manager 0.15.0 - 2026-12-25
 
 - Latest Only (Static) holds one photo until a new addition appears. The manager can select one fully shared album or use all enabled libraries. Only the administrator can set the album.
